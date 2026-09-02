@@ -1,4 +1,4 @@
-import { Layout as DashboardLayout } from "../../../../layouts/index.js";
+import { Layout as DashboardLayout } from "../../../../layouts/index";
 import { Button } from "@mui/material";
 import Link from "next/link";
 import { RocketLaunch } from "@mui/icons-material";
@@ -76,6 +76,7 @@ const Page = () => {
     {
       label: "Edit Contact Template",
       link: "/email/administration/contacts-template/edit?id=[GUID]",
+      pinned: true,
       icon: <Edit />,
       color: "success",
       target: "_self",

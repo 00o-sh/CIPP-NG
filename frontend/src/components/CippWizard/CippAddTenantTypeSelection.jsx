@@ -9,19 +9,16 @@ export const CippAddTenantTypeSelection = (props) => {
 
   const [selectedOption, setSelectedOption] = useState(null)
 
-  // Fetch host tenant organization to check partnerTenantType.
-  // No tenantFilter means the backend defaults to $env:TenantID (the CIPP host tenant).
+  // Ask the backend whether this CIPP instance runs on a partner tenant. Deliberately not a
+  // direct Graph call: the tenant-scoped route is denied for custom roles that block the
+  // partner tenant, which greys out the partner-only options below for roles that are
+  // otherwise fully permitted. ListPartnerTenantInfo pins the lookup to the host tenant.
   const organization = ApiGetCall({
-    url: '/api/ListGraphRequest',
-    queryKey: 'ListGraphRequest-organization-partnerTenantType',
-    data: {
-      Endpoint: 'organization',
-      $select: 'partnerTenantType,displayName',
-    },
+    url: '/api/ListPartnerTenantInfo',
+    queryKey: 'ListPartnerTenantInfo',
   })
 
-  const partnerTenantType = organization.data?.Results?.[0]?.partnerTenantType
-  const isPartner = organization.isSuccess && Boolean(partnerTenantType)
+  const isPartner = organization.isSuccess && Boolean(organization.data?.isPartnerTenant)
   const partnerCheckComplete = organization.isSuccess || organization.isError
 
   // Register the tenantType field in react-hook-form
@@ -113,7 +110,9 @@ export const CippAddTenantTypeSelection = (props) => {
     <Stack spacing={3}>
       <Stack spacing={1}>
         <Typography variant="h6">Select Tenant Type</Typography>
-        <Typography color="text.secondary" variant="body2">
+        <Typography variant="body2" sx={{
+          color: "text.secondary"
+        }}>
           Choose how you want to add the tenant to your CIPP environment.
         </Typography>
       </Stack>
@@ -140,7 +139,9 @@ export const CippAddTenantTypeSelection = (props) => {
               }}
             >
               <CardContent>
-                <Stack alignItems="center" direction="row" spacing={2}>
+                <Stack direction="row" spacing={2} sx={{
+                  alignItems: "center"
+                }}>
                   <Avatar
                     variant="rounded"
                     sx={{
@@ -154,12 +155,14 @@ export const CippAddTenantTypeSelection = (props) => {
                   </Avatar>
                   <Stack spacing={1}>
                     <Typography variant="h6">{option.label}</Typography>
-                    <Typography color="text.secondary">{option.description}</Typography>
+                    <Typography sx={{
+                      color: "text.secondary"
+                    }}>{option.description}</Typography>
                   </Stack>
                 </Stack>
               </CardContent>
             </Card>
-          )
+          );
         })}
       </Stack>
       <CippWizardStepButtons
@@ -169,7 +172,7 @@ export const CippAddTenantTypeSelection = (props) => {
         formControl={formControl}
       />
     </Stack>
-  )
+  );
 }
 
 export default CippAddTenantTypeSelection

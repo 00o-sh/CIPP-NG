@@ -13,9 +13,9 @@ services:
       --skipApiVersionCheck
       --disableTelemetry
     ports:
-      - "10000:10000"
-      - "10001:10001"
-      - "10002:10002"
+      - "127.0.0.1:10000:10000"
+      - "127.0.0.1:10001:10001"
+      - "127.0.0.1:10002:10002"
     environment:
       - AZURITE_ACCOUNTS=devstoreaccount1:Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
       - NODE_OPTIONS=--max-old-space-size=8192
@@ -37,7 +37,7 @@ services:
     container_name: cipp-api
     restart: unless-stopped
     ports:
-      - "5196:8080"
+      - "127.0.0.1:5196:8080"
     # ── B2 sim (Azure App Service Basic B2: 2 vCPU, 3.5 GB) ──
     # Caps total container memory + disables swap so OOM behaves like B2; cpus:2
     # makes .NET report ProcessorCount=2. Comment out for the light dev loop.
@@ -48,6 +48,9 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       - CRAFT_VERBOSE=true
       - App__Setup__Enabled=false
+      # Where the SearchDocs MCP tool finds the docs. Only needed in dev: the image puts them
+      # at $CIPPRootPath/Docs, which Get-CippDocsRoot probes by default.
+      - CIPPDocsPath=/app/Docs
       - AzureWebJobsStorage=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://cipp-azurite:10000/devstoreaccount1;QueueEndpoint=http://cipp-azurite:10001/devstoreaccount1;TableEndpoint=http://cipp-azurite:10002/devstoreaccount1;
       - NonLocalHostAzurite=true
       - CIPPNG=true
@@ -69,6 +72,16 @@ services:
       # Live backend source. rw because runtime permission extraction writes
       # Config/function-permissions.json back into the repo (gitignored).
       - ../backend:/app/API
+      # GitBook docs, indexed by the SearchDocs MCP tool. Without this the tool reports the
+      # docs as missing, because only backend/ is bind-mounted and ../docs is not reachable
+      # from inside the container.
+      #
+      # Mounted at /app/Docs and pointed at by CIPPDocsPath rather than at the image's own
+      # /app/API/Docs: that path sits INSIDE the ../backend bind mount, and Docker creates a
+      # nested mountpoint on the host to hang it off — leaving an empty backend/Docs in the
+      # working tree that then shadows the real docs for Pester and anything else running
+      # outside the container.
+      - ../docs:/app/Docs:ro
       # ModuleBuilder-compiled CIPP modules overlay the bind-mounted source: each
       # mount shadows just that module's subdir, so the container imports the fast
       # single-file .psm1 instead of dot-sourcing Public/*.ps1 in every runspace.

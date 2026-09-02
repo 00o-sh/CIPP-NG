@@ -725,13 +725,17 @@ const CippAppPermissionBuilder = ({
               <Grid
                 container
                 spacing={2}
-                sx={{ display: "flex", alignItems: "center" }}
-                justifyContent="space-between"
-              >
+                sx={{
+                  justifyContent: "space-between",
+                  display: "flex",
+                  alignItems: "center"
+                }}>
                 <Grid size={{ xl: 8, xs: 12 }}>
                   <Stack direction="row" spacing={1}>
                     {servicePrincipals?.Metadata?.Success && (
-                      <Box width="100%">
+                      <Box sx={{
+                        width: "100%"
+                      }}>
                         <CippFormComponent
                           type="autoComplete"
                           fullWidth
@@ -1013,23 +1017,57 @@ const CippAppPermissionBuilder = ({
                       onChange={handleChange(sp.appId)}
                       slotProps={{ transition: { unmountOnExit: true } }}
                     >
-                      <AccordionSummary expandIcon={<ExpandMore />}>
+                      <AccordionSummary
+                        expandIcon={<ExpandMore />}
+                        // Flex children default to min-width:auto, so without this the
+                        // 36-character app-id chip refuses to shrink and pushes the whole
+                        // summary — display name first — off the left edge of a phone.
+                        sx={{ "& .MuiAccordionSummary-content": { minWidth: 0 } }}
+                      >
                         <Stack
-                          direction="row"
-                          spacing={2}
-                          justifyContent="space-between"
-                          alignItems="center"
-                          sx={{ width: "100%", mr: 1 }}
-                        >
-                          <Typography variant="h6">{sp.displayName}</Typography>
-                          <Stack direction="row" spacing={2} alignItems="center">
+                          direction={{ xs: "column", md: "row" }}
+                          spacing={{ xs: 1, md: 2 }}
+                          useFlexGap
+                          sx={{
+                            justifyContent: "space-between",
+                            alignItems: { xs: "flex-start", md: "center" },
+                            width: "100%",
+                            mr: 1,
+                            minWidth: 0
+                          }}>
+                          <Typography
+                            variant="h6"
+                            sx={{
+                              minWidth: 0,
+                              maxWidth: "100%",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: { xs: "nowrap", md: "normal" },
+                            }}
+                          >
+                            {sp.displayName}
+                          </Typography>
+                          <Stack
+                            direction="row"
+                            spacing={{ xs: 1, md: 2 }}
+                            useFlexGap
+                            sx={{
+                              alignItems: "center",
+                              flexWrap: { xs: "wrap", md: "nowrap" },
+                              minWidth: 0,
+                              maxWidth: "100%"
+                            }}>
                             <Tooltip title="Copy Application ID to clipboard">
                               <Chip
                                 label={sp.appId}
                                 variant="outlined"
                                 size="small"
                                 color="info"
-                                sx={{ mr: "0.25rem", fontFamily: "monospace" }}
+                                sx={{
+                                  mr: "0.25rem",
+                                  fontFamily: "monospace",
+                                  maxWidth: "100%",
+                                }}
                                 icon={
                                   <SvgIcon>
                                     <Apps />
@@ -1047,7 +1085,7 @@ const CippAppPermissionBuilder = ({
                                 variant="outlined"
                                 size="small"
                                 label={getPermissionCounts(sp.appId)}
-                                sx={{ width: "100px" }}
+                                sx={{ width: "100px", flexShrink: 0 }}
                                 icon={
                                   <SvgIcon fontSize="small">
                                     <ShieldCheckIcon />

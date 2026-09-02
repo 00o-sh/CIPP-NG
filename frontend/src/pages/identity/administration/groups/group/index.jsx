@@ -1,4 +1,4 @@
-import { Layout as DashboardLayout } from "../../../../../layouts/index.js";
+import { Layout as DashboardLayout } from "../../../../../layouts/index";
 import { useSettings } from "../../../../../hooks/use-settings";
 import { useRouter } from "next/router";
 import { ApiGetCall, ApiPostCall } from "../../../../../api/ApiCall";
@@ -19,6 +19,7 @@ import {
   GroupAdd,
 } from "@mui/icons-material";
 import { HeaderedTabbedLayout } from "../../../../../layouts/HeaderedTabbedLayout";
+import { CippEntitySwitcher } from "../../../../../components/CippComponents/CippEntitySwitcher";
 import tabOptions from "./tabOptions";
 import { CippCopyToClipBoard } from "../../../../../components/CippComponents/CippCopyToClipboard";
 import { Box, Stack } from "@mui/system";
@@ -26,7 +27,7 @@ import { Grid } from "@mui/system";
 import { SvgIcon, Typography, Card, CardHeader, Divider } from "@mui/material";
 import { CippBannerListCard } from "../../../../../components/CippCards/CippBannerListCard";
 import { CippTimeAgo } from "../../../../../components/CippComponents/CippTimeAgo";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { EyeIcon, PencilIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { CippDataTable } from "../../../../../components/CippTable/CippDataTable";
 import { PropertyList } from "../../../../../components/property-list";
@@ -61,6 +62,7 @@ const Page = () => {
   const groupBulkRequest = ApiPostCall({
     urlFromData: true,
   });
+  const bulkFetchedForId = useRef(null);
 
   function refreshFunction() {
     if (!groupId) return;
@@ -82,11 +84,12 @@ const Page = () => {
       },
     ];
 
+    bulkFetchedForId.current = groupId;
     groupBulkRequest.mutate({
       url: "/api/ListGraphBulkRequest",
       data: {
         Requests: requests,
-        tenantFilter: userSettingsDefaults.currentTenant,
+        tenantFilter: router.query.tenantFilter ?? userSettingsDefaults.currentTenant,
       },
     });
   }
@@ -96,11 +99,11 @@ const Page = () => {
       groupId &&
       userSettingsDefaults.currentTenant &&
       groupRequest.isSuccess &&
-      !groupBulkRequest.isSuccess
+      bulkFetchedForId.current !== groupId
     ) {
       refreshFunction();
     }
-  }, [groupId, userSettingsDefaults.currentTenant, groupRequest.isSuccess, groupBulkRequest.isSuccess]);
+  }, [groupId, userSettingsDefaults.currentTenant, groupRequest.isSuccess]);
 
   // Handle response structure - ListGraphRequest may wrap single items in Results array
   let groupData = null;
@@ -531,6 +534,7 @@ const Page = () => {
                   icon: <EyeIcon />,
                   label: "View User",
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
+                  pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.user",
                 },
               ],
@@ -585,6 +589,7 @@ const Page = () => {
                   icon: <EyeIcon />,
                   label: "View User",
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
+                  pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.user",
                 },
               ],
@@ -641,12 +646,14 @@ const Page = () => {
                   icon: <EyeIcon />,
                   label: "View Group",
                   link: `/identity/administration/groups/group?groupId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
+                  pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.group",
                 },
                 {
                   icon: <PencilIcon />,
                   label: "Edit Group",
                   link: "/identity/administration/groups/edit?groupId=[id]&groupType=[calculatedGroupType]",
+                  pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.group",
                 },
               ],
@@ -684,6 +691,27 @@ const Page = () => {
     <HeaderedTabbedLayout
       tabOptions={tabOptions}
       title={title}
+      titleControl={
+        <CippEntitySwitcher
+          title={title}
+          currentId={groupId}
+          queryParamKey="groupId"
+          entityName="group"
+          api={{
+            url: "/api/ListGraphRequest",
+            data: {
+              Endpoint: "groups",
+              tenantFilter: router.query.tenantFilter ?? userSettingsDefaults.currentTenant,
+              $select: "id,displayName,mail",
+              $count: true,
+              $orderby: "displayName",
+              $top: 999,
+            },
+            queryKey: `GroupSwitcher-${router.query.tenantFilter ?? userSettingsDefaults.currentTenant}`,
+          }}
+          getSecondary={(group) => group.mail}
+        />
+      }
       actions={groupActions}
       actionsData={data}
       subtitle={subtitle}
@@ -699,7 +727,7 @@ const Page = () => {
         >
           <CippHead title={title} />
           <Grid container spacing={2}>
-            <Grid size={4}>
+            <Grid size={{ xs: 12, lg: 4 }}>
               <Card>
                 <CardHeader title="Group Details" />
                 <Divider />
@@ -707,12 +735,16 @@ const Page = () => {
                   <PropertyListItem
                     divider
                     value={
-                      <Stack alignItems="center" spacing={1}>
+                      <Stack spacing={1} sx={{
+                        alignItems: "center"
+                      }}>
                         <SvgIcon sx={{ fontSize: 64 }}>
                           <Group />
                         </SvgIcon>
                         <Typography variant="h6">{data?.displayName || "N/A"}</Typography>
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="body2" sx={{
+                          color: "text.secondary"
+                        }}>
                           {getGroupType()}
                         </Typography>
                       </Stack>
@@ -724,7 +756,9 @@ const Page = () => {
                     value={
                       <Grid container spacing={2}>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Display Name:
                           </Typography>
                           <Typography variant="inherit">
@@ -732,7 +766,9 @@ const Page = () => {
                           </Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Group ID:
                           </Typography>
                           <Typography variant="inherit">
@@ -741,7 +777,9 @@ const Page = () => {
                         </Grid>
                         {data?.mail && (
                           <Grid size={{ xs: 12 }}>
-                            <Typography variant="inherit" color="text.primary" gutterBottom>
+                            <Typography variant="inherit" gutterBottom sx={{
+                              color: "text.primary"
+                            }}>
                               Email Address:
                             </Typography>
                             <Typography variant="inherit">{data.mail || "N/A"}</Typography>
@@ -749,20 +787,26 @@ const Page = () => {
                         )}
                         {data?.description && (
                           <Grid size={{ xs: 12 }}>
-                            <Typography variant="inherit" color="text.primary" gutterBottom>
+                            <Typography variant="inherit" gutterBottom sx={{
+                              color: "text.primary"
+                            }}>
                               Description:
                             </Typography>
                             <Typography variant="inherit">{data.description || "N/A"}</Typography>
                           </Grid>
                         )}
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Group Type:
                           </Typography>
                           <Typography variant="inherit">{getGroupType()}</Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Mail Enabled:
                           </Typography>
                           <Typography variant="inherit">
@@ -770,7 +814,9 @@ const Page = () => {
                           </Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Security Enabled:
                           </Typography>
                           <Typography variant="inherit">
@@ -779,7 +825,9 @@ const Page = () => {
                         </Grid>
                         {data?.createdDateTime && (
                           <Grid size={{ xs: 12 }}>
-                            <Typography variant="inherit" color="text.primary" gutterBottom>
+                            <Typography variant="inherit" gutterBottom sx={{
+                              color: "text.primary"
+                            }}>
                               Created Date:
                             </Typography>
                             <Typography variant="inherit">
@@ -791,7 +839,9 @@ const Page = () => {
                         )}
                         {data?.onPremisesSyncEnabled && (
                           <Grid size={{ xs: 12 }}>
-                            <Typography variant="inherit" color="text.primary" gutterBottom>
+                            <Typography variant="inherit" gutterBottom sx={{
+                              color: "text.primary"
+                            }}>
                               Synced from AD:
                             </Typography>
                             <Typography variant="inherit">
@@ -806,7 +856,7 @@ const Page = () => {
                 </PropertyList>
               </Card>
             </Grid>
-            <Grid size={8}>
+            <Grid size={{ xs: 12, lg: 8 }}>
               <Stack spacing={3}>
                 <Typography variant="h6">Members</Typography>
                 <CippBannerListCard

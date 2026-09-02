@@ -2,7 +2,7 @@ import React, { useEffect } from "react";
 import { Divider, Typography } from "@mui/material";
 import { Grid } from "@mui/system";
 import { useForm } from "react-hook-form";
-import { Layout as DashboardLayout } from "../../../../../layouts/index.js";
+import { Layout as DashboardLayout } from "../../../../../layouts/index";
 import CippFormPage from "../../../../../components/CippFormPages/CippFormPage";
 import CippFormComponent from "../../../../../components/CippComponents/CippFormComponent";
 import CippFormSkeleton from "../../../../../components/CippFormPages/CippFormSkeleton";
@@ -206,9 +206,7 @@ const EditEquipmentMailbox = () => {
                   message: "Maximum is 2,147,483,647 minutes",
                 },
               }}
-              InputProps={{
-                inputProps: { min: 0, max: 2147483647 },
-              }}
+              slotProps={{ htmlInput: { min: 0, max: 2147483647 } }}
               fullWidth
               helperText="Set to 0 for unlimited duration"
             />
@@ -224,9 +222,7 @@ const EditEquipmentMailbox = () => {
                 min: { value: 0, message: "Minimum is 0 days" },
                 max: { value: 1080, message: "Maximum is 1080 days (3 years)" },
               }}
-              InputProps={{
-                inputProps: { min: 0, max: 1080 },
-              }}
+              slotProps={{ htmlInput: { min: 0, max: 1080 } }}
               fullWidth
             />
           </Grid>

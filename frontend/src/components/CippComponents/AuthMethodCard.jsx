@@ -235,7 +235,7 @@ export const AuthMethodCard = ({ data, isLoading }) => {
         sx={{ pb: 1 }}
       />
       <CardContent sx={{ pb: 0 }}>
-        <Box sx={{ height: 300 }}>
+        <Box sx={{ height: { xs: 360, md: 300 } }}>
           {isLoading ? (
             <Skeleton variant="rectangular" width="100%" height={300} />
           ) : processedData ? (
@@ -254,7 +254,9 @@ export const AuthMethodCard = ({ data, isLoading }) => {
                 width: "100%",
               }}
             >
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{
+                color: "text.secondary"
+              }}>
                 No authentication method data available
               </Typography>
             </Box>
@@ -263,7 +265,9 @@ export const AuthMethodCard = ({ data, isLoading }) => {
       </CardContent>
       {!isLoading && processedData?.description && (
         <CardContent sx={{ pt: 2 }}>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{
+            color: "text.secondary"
+          }}>
             {processedData.description}
           </Typography>
         </CardContent>

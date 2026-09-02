@@ -26,6 +26,7 @@ const appTypeLabels = {
   StoreApp: 'Store App',
   chocolateyApp: 'Chocolatey App',
   officeApp: 'Microsoft Office',
+  edgeApp: 'Microsoft Edge',
   win32ScriptApp: 'Custom Application',
 }
 
@@ -146,6 +147,7 @@ export const CippAppTemplateDrawer = ({
     const type = formData.appType?.value
     if (type === 'mspApp') return formData.displayName || formData.rmmname?.label || 'MSP App'
     if (type === 'officeApp') return 'Microsoft 365 Apps'
+    if (type === 'edgeApp') return 'Microsoft Edge'
     return formData.applicationName || formData.packagename || 'Unnamed App'
   }
 
@@ -336,7 +338,7 @@ export const CippAppTemplateDrawer = ({
 
           {/* Added Apps List */}
           {apps.length > 0 && (
-            <Grid size={{ xs: 12 }}>
+            <Grid size={{ xs: 12, md: 5 }}>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
                 Apps in this template:
               </Typography>
@@ -383,6 +385,7 @@ export const CippAppTemplateDrawer = ({
                 { label: 'Store App', value: 'StoreApp' },
                 { label: 'Chocolatey App', value: 'chocolateyApp' },
                 { label: 'Microsoft Office', value: 'officeApp' },
+                { label: 'Microsoft Edge', value: 'edgeApp' },
                 { label: 'Custom Application', value: 'win32ScriptApp' },
               ]}
               multiple={false}
@@ -421,7 +424,7 @@ export const CippAppTemplateDrawer = ({
                 formControl={formControl}
               />
             </Grid>
-            <Grid size={{ xs: 12 }}>
+            <Grid size={{ xs: 12, md: 5 }}>
               <Alert severity="info">
                 Enter tenant-specific parameters (keys, URLs, IDs) below. You can enter a literal
                 value that is the same for every tenant, or reference a CIPP custom variable like{' '}
@@ -564,7 +567,7 @@ export const CippAppTemplateDrawer = ({
                 formControl={formControl}
               />
             </Grid>
-            <Grid size={{ xs: 5 }}>
+            <Grid size={{ xs: 12 }}>
               <Button
                 onClick={() => searchApp(formControl.getValues('searchQuery'), 'StoreApp')}
                 disabled={winGetSearchResults.isPending}
@@ -617,6 +620,13 @@ export const CippAppTemplateDrawer = ({
             <Grid size={{ xs: 12 }}>
               <CippFormComponent
                 type="switch"
+                label="Install as system"
+                name="InstallAsSystem"
+                formControl={formControl}
+                defaultValue={true}
+              />
+              <CippFormComponent
+                type="switch"
                 label="Mark for Uninstallation"
                 name="InstallationIntent"
                 formControl={formControl}
@@ -639,7 +649,7 @@ export const CippAppTemplateDrawer = ({
                 formControl={formControl}
               />
             </Grid>
-            <Grid size={{ xs: 5 }}>
+            <Grid size={{ xs: 12 }}>
               <Button
                 onClick={() => searchApp(formControl.getValues('searchQuery'), 'choco')}
                 disabled={ChocosearchResults.isPending}
@@ -847,6 +857,43 @@ export const CippAppTemplateDrawer = ({
                 </Alert>
               </Grid>
             </CippFormCondition>
+          </CippFormCondition>
+
+          {/* Edge App Fields */}
+          <CippFormCondition
+            formControl={formControl}
+            field="appType.value"
+            compareType="is"
+            compareValue="edgeApp"
+          >
+            <Grid size={{ md: 6, xs: 12 }}>
+              <CippFormComponent
+                type="autoComplete"
+                label="Edge Channel"
+                name="edgeChannel"
+                options={[
+                  { value: 'stable', label: 'Stable' },
+                  { value: 'beta', label: 'Beta' },
+                  { value: 'dev', label: 'Dev' },
+                ]}
+                multiple={false}
+                formControl={formControl}
+                validators={{ required: 'Please select an Edge channel' }}
+              />
+            </Grid>
+            <Grid size={{ md: 6, xs: 12 }}>
+              <CippFormComponent
+                type="autoComplete"
+                label="Display Language (optional)"
+                name="displayLanguageLocale"
+                options={languageList.map(({ language, tag }) => ({
+                  value: tag,
+                  label: `${language} (${tag})`,
+                }))}
+                multiple={false}
+                formControl={formControl}
+              />
+            </Grid>
           </CippFormCondition>
 
           {/* Win32 Script App Fields */}

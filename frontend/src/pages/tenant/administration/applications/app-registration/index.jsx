@@ -1,4 +1,4 @@
-import { Layout as DashboardLayout } from '../../../../../layouts/index.js'
+import { Layout as DashboardLayout } from '../../../../../layouts/index'
 import { useSettings } from '../../../../../hooks/use-settings'
 import { useRouter } from 'next/router'
 import { ApiGetCall, ApiPostCall } from '../../../../../api/ApiCall'
@@ -14,6 +14,7 @@ import {
   Badge,
 } from '@mui/icons-material'
 import { HeaderedTabbedLayout } from '../../../../../layouts/HeaderedTabbedLayout'
+import { CippAppRegistrationSwitcher } from '../../../../../components/CippComponents/CippAppRegistrationSwitcher'
 import tabOptions from './tabOptions'
 import { CippCopyToClipBoard } from '../../../../../components/CippComponents/CippCopyToClipboard'
 import { Box, Stack } from '@mui/system'
@@ -21,7 +22,7 @@ import { Grid } from '@mui/system'
 import { Typography, Card, CardHeader, Divider, Button, SvgIcon } from '@mui/material'
 import { CippBannerListCard } from '../../../../../components/CippCards/CippBannerListCard'
 import { CippTimeAgo } from '../../../../../components/CippComponents/CippTimeAgo'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import { PropertyList } from '../../../../../components/property-list'
 import { PropertyListItem } from '../../../../../components/property-list-item'
 import { CippHead } from '../../../../../components/CippComponents/CippHead'
@@ -84,6 +85,7 @@ const Page = () => {
   const appBulkRequest = ApiPostCall({
     urlFromData: true,
   })
+  const bulkFetchedForId = useRef(null)
 
   function refreshFunction() {
     if (!applicationClientId || !appData?.id) return
@@ -100,11 +102,12 @@ const Page = () => {
       },
     ]
 
+    bulkFetchedForId.current = applicationClientId
     appBulkRequest.mutate({
       url: '/api/ListGraphBulkRequest',
       data: {
         Requests: requests,
-        tenantFilter: userSettingsDefaults.currentTenant,
+        tenantFilter: router.query.tenantFilter ?? userSettingsDefaults.currentTenant,
       },
     })
   }
@@ -115,7 +118,7 @@ const Page = () => {
       userSettingsDefaults.currentTenant &&
       appRequest.isSuccess &&
       appData?.id &&
-      !appBulkRequest.isSuccess
+      bulkFetchedForId.current !== applicationClientId
     ) {
       refreshFunction()
     }
@@ -124,7 +127,6 @@ const Page = () => {
     userSettingsDefaults.currentTenant,
     appRequest.isSuccess,
     appData?.id,
-    appBulkRequest.isSuccess,
   ])
 
   const bulkData = getListGraphBulkRequestRows(appBulkRequest)
@@ -212,6 +214,7 @@ const Page = () => {
                   icon: <EyeIcon />,
                   label: 'View User',
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
+                  pinned: true,
                   condition: (row) => row?.['@odata.type'] === '#microsoft.graph.user',
                 },
               ],
@@ -368,6 +371,13 @@ const Page = () => {
     <HeaderedTabbedLayout
       tabOptions={tabOptions}
       title={title}
+      titleControl={
+        <CippAppRegistrationSwitcher
+          title={title}
+          currentAppId={applicationClientId}
+          tenantFilter={router.query.tenantFilter ?? userSettingsDefaults.currentTenant}
+        />
+      }
       subtitle={subtitle}
       actions={appData ? appActions : []}
       actionsData={actionsData}
@@ -376,7 +386,9 @@ const Page = () => {
       {appRequest.isLoading && <CippFormSkeleton layout={[2, 1, 2, 2]} />}
       {appRequest.isSuccess && !appData && (
         <Box sx={{ flexGrow: 1, py: 4 }}>
-          <Typography color="text.secondary">
+          <Typography sx={{
+            color: "text.secondary"
+          }}>
             No application registration found for this Application (client) ID.
           </Typography>
         </Box>
@@ -390,7 +402,7 @@ const Page = () => {
         >
           <CippHead title={title} />
           <Grid container spacing={2}>
-            <Grid size={4}>
+            <Grid size={{ xs: 12, lg: 4 }}>
               <Card>
                 <CardHeader title="Application Details" />
                 <Divider />
@@ -398,12 +410,16 @@ const Page = () => {
                   <PropertyListItem
                     divider
                     value={
-                      <Stack alignItems="center" spacing={1}>
+                      <Stack spacing={1} sx={{
+                        alignItems: "center"
+                      }}>
                         <SvgIcon sx={{ fontSize: 64 }}>
                           <Security />
                         </SvgIcon>
                         <Typography variant="h6">{data?.displayName || 'N/A'}</Typography>
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="body2" sx={{
+                          color: "text.secondary"
+                        }}>
                           {data?.signInAudience || 'N/A'}
                         </Typography>
                       </Stack>
@@ -415,31 +431,41 @@ const Page = () => {
                     value={
                       <Grid container spacing={2}>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Display Name:
                           </Typography>
                           <Typography variant="inherit">{data?.displayName || 'N/A'}</Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Application (client) ID:
                           </Typography>
                           <Typography variant="inherit">{data?.appId || 'N/A'}</Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Object ID:
                           </Typography>
                           <Typography variant="inherit">{data?.id || 'N/A'}</Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Sign-in Audience:
                           </Typography>
                           <Typography variant="inherit">{data?.signInAudience || 'N/A'}</Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Publisher Domain:
                           </Typography>
                           <Typography variant="inherit">
@@ -447,7 +473,9 @@ const Page = () => {
                           </Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Disabled by Microsoft:
                           </Typography>
                           <Typography variant="inherit">
@@ -455,7 +483,9 @@ const Page = () => {
                           </Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Created Date:
                           </Typography>
                           <Typography variant="inherit">
@@ -465,7 +495,9 @@ const Page = () => {
                           </Typography>
                         </Grid>
                         <Grid size={{ xs: 12 }}>
-                          <Typography variant="inherit" color="text.primary" gutterBottom>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
                             Redirect URI Count:
                           </Typography>
                           <Typography variant="inherit">
@@ -478,7 +510,7 @@ const Page = () => {
                 </PropertyList>
               </Card>
             </Grid>
-            <Grid size={8}>
+            <Grid size={{ xs: 12, lg: 8 }}>
               <Stack spacing={3}>
                 <Typography variant="h6">Credentials</Typography>
                 <CippBannerListCard
@@ -511,7 +543,7 @@ const Page = () => {
         </Box>
       )}
     </HeaderedTabbedLayout>
-  )
+  );
 }
 
 Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>

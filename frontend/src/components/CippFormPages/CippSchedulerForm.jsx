@@ -697,6 +697,18 @@ const CippSchedulerForm = (props) => {
               options={psaStrategyDropdownOptions}
             />
           </Grid>
+          {integrationsConfig?.data?.HaloPSA?.Enabled === true && (
+            <Grid size={{ md: 12, xs: 12 }}>
+              <CippFormComponent
+                type="number"
+                name="PsaTicketId"
+                label="HaloPSA Ticket"
+                formControl={formControl}
+                placeholder="Enter the related HaloPSA Ticket ID"
+                helperText="The results are added to the associated ticket in HaloPSA as a note instead of raising a new ticket."
+              />
+            </Grid>
+          )}
         </CippFormCondition>
 
         <Grid size={{ md: 12, xs: 12 }}>
@@ -761,7 +773,9 @@ const CippSchedulerForm = (props) => {
                 >
                   <Typography variant="h6">Trigger Configuration</Typography>
                   {getTriggerSummary() && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" sx={{
+                      color: "text.secondary"
+                    }}>
                       - {getTriggerSummary()}
                     </Typography>
                   )}
@@ -916,9 +930,10 @@ const CippSchedulerForm = (props) => {
                         </Box>
                         <Typography
                           variant="body2"
-                          color="text.secondary"
-                          sx={{ mb: 2 }}
-                        >
+                          sx={{
+                            color: "text.secondary",
+                            mb: 2
+                          }}>
                           Create PowerShell-style Where-Object conditions to
                           filter delta query results. Each condition compares a
                           resource property against a specific value. Multiple
@@ -929,7 +944,7 @@ const CippSchedulerForm = (props) => {
 
                       {addedConditions.map((condition, index) => (
                         <Grid container spacing={2} key={condition.id}>
-                          <Grid size={4}>
+                          <Grid size={{ xs: 12, md: 4 }}>
                             <CippFormComponent
                               type="textField"
                               name={`Trigger.DeltaConditions.${index}.Property`}
@@ -939,7 +954,7 @@ const CippSchedulerForm = (props) => {
                               required={true}
                             />
                           </Grid>
-                          <Grid size={3}>
+                          <Grid size={{ xs: 12, md: 3 }}>
                             <CippFormComponent
                               type="autoComplete"
                               multiple={false}
@@ -951,7 +966,7 @@ const CippSchedulerForm = (props) => {
                               disableClearable={true}
                             />
                           </Grid>
-                          <Grid size={4}>
+                          <Grid size={{ xs: 12, md: 4 }}>
                             <CippFormComponent
                               type="textField"
                               name={`Trigger.DeltaConditions.${index}.Value`}
@@ -960,7 +975,7 @@ const CippSchedulerForm = (props) => {
                               placeholder="*admin*"
                             />
                           </Grid>
-                          <Grid size={1}>
+                          <Grid size={{ xs: 12, md: 1 }}>
                             <IconButton
                               onClick={() => handleRemoveCondition(index)}
                               color="error"
@@ -1043,7 +1058,9 @@ const CippSchedulerForm = (props) => {
                 >
                   <Typography variant="h6">Schedule Configuration</Typography>
                   {getScheduleSummary() && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" sx={{
+                      color: "text.secondary"
+                    }}>
                       - {getScheduleSummary()}
                     </Typography>
                   )}
@@ -1124,7 +1141,9 @@ const CippSchedulerForm = (props) => {
               >
                 <Typography variant="h6">Command & Parameters</Typography>
                 {getCommandSummary() && (
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" sx={{
+                    color: "text.secondary"
+                  }}>
                     - {getCommandSummary()}
                   </Typography>
                 )}
@@ -1134,7 +1153,9 @@ const CippSchedulerForm = (props) => {
               <Grid container spacing={2}>
                 {/* Command selection for both scheduled and triggered tasks */}
                 <Grid size={{ md: gridSize, xs: 12 }}>
-                  <Stack direction="row" alignItems="center" spacing={1}>
+                  <Stack direction="row" spacing={1} sx={{
+                    alignItems: "center"
+                  }}>
                     <Box sx={{ flexGrow: 1 }}>
                       <CippFormComponent
                         name="command"
@@ -1203,7 +1224,9 @@ const CippSchedulerForm = (props) => {
                   <Grid size={{ md: 12, xs: 12 }}>
                     <Box sx={{ my: 1 }}>
                       <Typography variant="h6">PowerShell Command:</Typography>
-                      <Typography variant="body2" color={'text.secondary'}>
+                      <Typography variant="body2" sx={{
+                        color: 'text.secondary'
+                      }}>
                         {selectedCommand.addedFields.Synopsis}
                       </Typography>
                     </Box>
@@ -1359,7 +1382,7 @@ const CippSchedulerForm = (props) => {
         </Grid>
       </Grid>
     </>
-  )
+  );
 }
 
 export default CippSchedulerForm

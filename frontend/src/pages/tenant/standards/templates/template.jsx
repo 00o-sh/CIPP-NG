@@ -1,6 +1,6 @@
 import { Box, Button, Container, Stack, Typography, SvgIcon, Skeleton } from '@mui/material'
 import { Grid } from '@mui/system'
-import { Layout as DashboardLayout } from '../../../../layouts/index.js'
+import { Layout as DashboardLayout } from '../../../../layouts/index'
 import { useForm, useWatch } from 'react-hook-form'
 import { useRouter } from 'next/router'
 import { Add, SaveRounded } from '@mui/icons-material'
@@ -367,12 +367,13 @@ const Page = () => {
 
       <Stack spacing={2}>
         <Stack
-          direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-          spacing={4}
-          sx={{ mb: 3 }}
-        >
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={{ xs: 2, sm: 4 }}
+          sx={{
+            justifyContent: "space-between",
+            alignItems: { xs: 'stretch', sm: 'center' },
+            mb: 3
+          }}>
           <Typography variant="h4">
             {editMode
               ? isDriftMode
@@ -382,7 +383,12 @@ const Page = () => {
                 ? 'Add Drift Template'
                 : 'Add Standards Template'}
           </Typography>
-          <Stack direction="row" spacing={2}>
+          <Stack
+            direction="row"
+            spacing={2}
+            useFlexGap
+            sx={{ flexWrap: 'wrap' }}
+          >
             <Button
               variant="contained"
               color="primary"
@@ -474,7 +480,7 @@ const Page = () => {
         </Suspense>
       )}
     </Box>
-  )
+  );
 }
 
 Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>

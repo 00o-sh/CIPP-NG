@@ -1,4 +1,4 @@
-import { Layout as DashboardLayout } from "../../../layouts/index.js";
+import { Layout as DashboardLayout } from "../../../layouts/index";
 import { CippTablePage } from "../../../components/CippComponents/CippTablePage.jsx";
 import { Button, SvgIcon, Stack } from "@mui/material";
 import {
@@ -70,6 +70,7 @@ const Page = () => {
           label: "Edit Test",
           icon: <PencilIcon />,
           link: "/tools/custom-tests/add?ScriptGuid=[ScriptGuid]",
+          pinned: true,
         },
         {
           label: "View Versions",

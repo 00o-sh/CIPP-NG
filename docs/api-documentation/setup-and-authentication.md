@@ -82,7 +82,7 @@ Endpoints that support `UseReportDB` today:
 | Security & Tenant | `ListMDEOnboarding`, `ListOAuthApps` |
 
 {% hint style="info" %}
-This list grows over time. The [endpoints.md](endpoints.md "mention") documentation is the authoritative source — if an endpoint lists a `UseReportDB` parameter, it supports this.
+This list grows over time. The API Documentation tab in your own instance is the authoritative source: if an endpoint lists a `UseReportDB` parameter, it supports this. See [endpoints.md](endpoints.md "mention") for how to open it.
 {% endhint %}
 
 ### Ask for every tenant in one call
@@ -169,7 +169,5 @@ This module is created and maintained by a community member. With CIPP's rapid d
     If your setup requires a custom scope (e.g., `access_as_user`), you may also need to add one under **Expose an API → Add a scope** and then grant that scope as an API permission on the client side.
 
     After making changes, wait a minute or two before retrying authentication since propagation isn't always instant. If the error persists, try re-consenting to the app permissions.
-
-***
 
 {% include "../../.gitbook/includes/feature-request.md" %}

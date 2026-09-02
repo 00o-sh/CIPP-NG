@@ -12,7 +12,8 @@ import {
   Typography,
 } from '@mui/material'
 import { Close, Download, PictureAsPdf } from '@mui/icons-material'
-import { PDFViewer, PDFDownloadLink } from '@react-pdf/renderer'
+import { PDFDownloadLink } from '@react-pdf/renderer'
+import { CippPdfPreview } from './CippPdfPreview'
 import {
   AlertBox,
   Bold,
@@ -211,7 +212,7 @@ export const SharingReportDocument = ({
               />
             </>
           ) : (
-            <ClearBox title="✓ No anonymous editable links">
+            <ClearBox title="✔️ No anonymous editable links">
               No anonymous link grants write access.
             </ClearBox>
           )}
@@ -246,7 +247,7 @@ export const SharingReportDocument = ({
               />
             </>
           ) : (
-            <ClearBox title="✓ All anonymous links expire">
+            <ClearBox title="✔️ All anonymous links expire">
               Every anonymous link has an expiry date set.
             </ClearBox>
           )}
@@ -284,7 +285,7 @@ export const SharingReportDocument = ({
               />
             </>
           ) : (
-            <ClearBox title="✓ No externally shared folders">
+            <ClearBox title="✔️ No externally shared folders">
               External and anonymous shares point at individual files rather than folders.
             </ClearBox>
           )}
@@ -316,7 +317,7 @@ export const SharingReportDocument = ({
               />
             </>
           ) : (
-            <ClearBox title="✓ No external recipients">
+            <ClearBox title="✔️ No external recipients">
               Nothing has been shared with an identity outside the organisation.
             </ClearBox>
           )}
@@ -453,10 +454,17 @@ export const SharingReportButton = ({ sharingData, tenantName }) => {
         onClose={() => setDialogOpen(false)}
         maxWidth="lg"
         fullWidth
-        PaperProps={{ sx: { height: '90vh' } }}
+        slotProps={{
+          paper: { sx: { height: '90vh' } }
+        }}
       >
         <DialogTitle>
-          <Box display="flex" justifyContent="space-between" alignItems="center">
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center"
+            }}>
             <Typography variant="h6" component="div">
               Sharing Report Preview
             </Typography>
@@ -467,9 +475,14 @@ export const SharingReportButton = ({ sharingData, tenantName }) => {
         </DialogTitle>
         <DialogContent dividers sx={{ p: 0 }}>
           {dialogOpen && (
-            <PDFViewer width="100%" height="100%">
+            <CippPdfPreview
+              width="100%"
+              height="100%"
+              title={`Sharing Report - ${tenantName}`}
+              fileName={`Sharing_Report_${tenantName}.pdf`}
+            >
               {documentNode}
-            </PDFViewer>
+            </CippPdfPreview>
           )}
         </DialogContent>
         <DialogActions>
@@ -492,7 +505,7 @@ export const SharingReportButton = ({ sharingData, tenantName }) => {
         </DialogActions>
       </Dialog>
     </>
-  )
+  );
 }
 
 export default SharingReportButton
