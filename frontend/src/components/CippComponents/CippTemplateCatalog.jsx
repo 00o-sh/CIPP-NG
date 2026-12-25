@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, useEffect, memo } from 'react'
+import { useState, useMemo, useCallback, useEffect, useRef, memo } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import {
   Alert,
   Box,
@@ -29,13 +30,6 @@ import {
   Typography,
 } from '@mui/material'
 import { Grid } from '@mui/system'
-import {
-  CloudDownload,
-  Search,
-  ViewList,
-  ViewModule,
-  Visibility,
-} from '@mui/icons-material'
 import { Virtuoso } from 'react-virtuoso'
 import { ApiGetCall, ApiPostCall } from '../../api/ApiCall'
 import { CippApiResults } from './CippApiResults'
@@ -51,8 +45,8 @@ export const templateTypeLabels = {
   StandardsTemplateV2: 'Standards',
   ReportBuilderTemplate: 'Report Builder',
   GroupTemplate: 'Group',
+  AudienceTemplate: 'Audience',
   AppApprovalTemplate: 'App Approval',
-  BPATemplate: 'Best Practices Report',
   TransportTemplate: 'Transport Rule',
   ExConnectorTemplate: 'Exchange Connector',
   AppTemplate: 'Application',
@@ -214,7 +208,7 @@ const TemplateCard = memo(
             <CardActions sx={{ justifyContent: 'flex-end', px: 2, py: 1 }}>
               <Button
                 size="small"
-                startIcon={<Visibility />}
+                startIcon={<CippIcons.EyeIcon />}
                 onClick={() => onPreview(item)}
               >
                 Preview
@@ -222,7 +216,7 @@ const TemplateCard = memo(
               <Button
                 size="small"
                 variant="contained"
-                startIcon={<CloudDownload />}
+                startIcon={<CippIcons.CloudDownload />}
                 onClick={() => onImport(item)}
                 disabled={isImporting}
               >
@@ -424,6 +418,9 @@ export const CippTemplateCatalog = ({
   const [viewMode, setViewMode] = useState('card')
   const [selected, setSelected] = useState({})
   const [forceImport, setForceImport] = useState(false)
+  // Cards are memoised without their handlers, so the import handler reads the switch through a ref.
+  const forceImportRef = useRef(forceImport)
+  forceImportRef.current = forceImport
   const [previewItem, setPreviewItem] = useState(null)
   const [internalSources, setInternalSources] = useState([])
 
@@ -573,12 +570,12 @@ export const CippTemplateCatalog = ({
                 FullName: item.Repository,
                 Path: item.Path,
                 Branch: item.Branch,
-                Force: forceImport,
+                Force: forceImportRef.current,
               }
         ),
       })
     },
-    [importMutation, forceImport]
+    [importMutation]
   )
 
   const handleImportSingle = useCallback(
@@ -630,8 +627,10 @@ export const CippTemplateCatalog = ({
     ]
   )
 
-  const warnings = Array.isArray(catalog.data?.Metadata?.Warnings)
-    ? catalog.data.Metadata.Warnings
+  // When every repository fails the catalog is an error response that still carries the warnings
+  const catalogBody = catalog.data ?? catalog.error?.response?.data
+  const warnings = Array.isArray(catalogBody?.Metadata?.Warnings)
+    ? catalogBody.Metadata.Warnings
     : []
 
   const toOptions = (values, labelFn) =>
@@ -660,7 +659,7 @@ export const CippTemplateCatalog = ({
               slotProps={{
                 input: {
                   startAdornment: (
-                    <Search sx={{ mr: 1, color: 'text.secondary' }} />
+                    <CippIcons.Search sx={{ mr: 1, color: 'text.secondary' }} />
                   ),
                 }
               }}
@@ -746,10 +745,10 @@ export const CippTemplateCatalog = ({
             }}
           >
             <ToggleButton value="card" aria-label="card view">
-              <ViewModule fontSize="small" />
+              <CippIcons.ViewModule fontSize="small" />
             </ToggleButton>
             <ToggleButton value="list" aria-label="list view">
-              <ViewList fontSize="small" />
+              <CippIcons.ViewList fontSize="small" />
             </ToggleButton>
           </ToggleButtonGroup>
 
@@ -799,7 +798,7 @@ export const CippTemplateCatalog = ({
               importMutation.isPending ? (
                 <CircularProgress size={16} />
               ) : (
-                <CloudDownload />
+                <CippIcons.CloudDownload />
               )
             }
             onClick={handleImportSelected}
@@ -893,7 +892,7 @@ export const CippTemplateCatalog = ({
         <DialogActions>
           <Button
             variant="contained"
-            startIcon={<CloudDownload />}
+            startIcon={<CippIcons.CloudDownload />}
             onClick={() => {
               importItems([previewItem])
               setPreviewItem(null)

@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Divider, Typography } from "@mui/material";
+import { Alert, Divider, Typography } from "@mui/material";
 import { Grid } from "@mui/system";
 import { useForm } from "react-hook-form";
 import { Layout as DashboardLayout } from "../../../../../layouts/index";
@@ -10,6 +10,7 @@ import { useSettings } from "../../../../../hooks/use-settings";
 import { useRouter } from "next/router";
 import { ApiGetCall } from "../../../../../api/ApiCall";
 import countryList from "../../../../../data/countryList.json";
+import { workTimeOptions } from "../../../../../utils/get-onboarding-fixes";
 import timezoneList from "../../../../../data/timezoneList.json";
 
 // Work days options
@@ -113,7 +114,9 @@ const EditEquipmentMailbox = () => {
     <CippFormPage
       formControl={formControl}
       queryKey={`Equipment-${equipmentId}`}
-      title="Edit Equipment Mailbox"
+      title="Equipment Mailbox"
+      formPageType="Edit"
+      hideSubmit={!equipmentId}
       backButtonTitle="Equipment Mailboxes Overview"
       postUrl="/api/EditEquipmentMailbox"
       customDataformatter={(values) => ({
@@ -147,11 +150,16 @@ const EditEquipmentMailbox = () => {
 
         // Calendar Configuration
         workDays: values.workDays?.map((day) => day.value).join(","),
-        workHoursStartTime: values.workHoursStartTime,
-        workHoursEndTime: values.workHoursEndTime,
+        workHoursStartTime: values.workHoursStartTime?.value || values.workHoursStartTime,
+        workHoursEndTime: values.workHoursEndTime?.value || values.workHoursEndTime,
         workingHoursTimeZone: values.workingHoursTimeZone?.value || values.workingHoursTimeZone,
       })}
     >
+      {!equipmentId && (
+        <Alert severity="info">
+          No equipment mailbox selected. Open this page from the Equipment Mailboxes list.
+        </Alert>
+      )}
       {equipmentInfo.isLoading && (
         <CippFormSkeleton layout={[2, 3, 2, 2, 2, 1, 2, 2, 2, 3, 1, 1]} />
       )}
@@ -322,7 +330,10 @@ const EditEquipmentMailbox = () => {
 
           <Grid size={{ md: 4, xs: 12 }}>
             <CippFormComponent
-              type="time"
+              type="autoComplete"
+              options={workTimeOptions}
+              multiple={false}
+              creatable={false}
               label="Work Hours Start Time"
               name="workHoursStartTime"
               formControl={formControl}
@@ -331,7 +342,10 @@ const EditEquipmentMailbox = () => {
 
           <Grid size={{ md: 4, xs: 12 }}>
             <CippFormComponent
-              type="time"
+              type="autoComplete"
+              options={workTimeOptions}
+              multiple={false}
+              creatable={false}
               label="Work Hours End Time"
               name="workHoursEndTime"
               formControl={formControl}
@@ -443,6 +457,6 @@ const EditEquipmentMailbox = () => {
   );
 };
 
-EditEquipmentMailbox.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+EditEquipmentMailbox.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default EditEquipmentMailbox;

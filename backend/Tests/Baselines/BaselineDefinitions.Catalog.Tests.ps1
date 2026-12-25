@@ -23,7 +23,7 @@ BeforeAll {
             Definition = Get-Content $_.FullName -Raw | ConvertFrom-Json
         }
     }
-    $script:BaselineFunctions = (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Baselines') -Filter '*.ps1').BaseName
+    $script:BaselineFunctions = (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules/CIPPBaselines/Public') -Filter '*.ps1' -Recurse).BaseName
     $script:CollectorFunctions = (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules/CIPPDB/Public/DBCache') -Filter '*.ps1').BaseName
 }
 
@@ -50,6 +50,14 @@ Describe 'Baseline definition catalog' {
         # @($Definition.requiredCapabilities) becomes @($null), whose Count is 1, so the
         # standard is skipped as unlicensed on every tenant with no error anywhere.
         $Missing = @($script:Definitions | Where-Object { $_.Definition.PSObject.Properties.Name -notcontains 'requiredCapabilities' } | ForEach-Object { $_.Name })
+        $Missing | Should -BeNullOrEmpty
+    }
+
+    It 'accepts the government SharePoint plan wherever it accepts SharePoint Plan 2' {
+        $Missing = @($script:Definitions | Where-Object {
+                $Plans = @($_.Definition.requiredCapabilities | ForEach-Object { $_ })
+                $Plans -contains 'SHAREPOINTENTERPRISE' -and $Plans -notcontains 'SHAREPOINTENTERPRISE_GOV'
+            } | ForEach-Object { $_.Name })
         $Missing | Should -BeNullOrEmpty
     }
 
@@ -114,7 +122,7 @@ Describe 'Baseline definition catalog' {
                 # run a template standard until every entry has been collected at least once,
                 # so those types need no collect-on-miss of their own.
                 $Declared = @("$($_.Definition.read.cacheType)") + @($_.Definition.read.requiredCaches | Where-Object { $_ })
-                $Path = Join-Path $script:RepoRoot "Modules/CIPPCore/Public/Baselines/$($_.Definition.prepare).ps1"
+                $Path = Join-Path $script:RepoRoot "Modules/CIPPBaselines/Public/PrepareHooks/$($_.Definition.prepare).ps1"
                 if (-not (Test-Path $Path)) { return }
                 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
                 $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object {
@@ -138,6 +146,36 @@ Describe 'Baseline definition catalog' {
                 -not $_.Definition.expected -and -not $_.Definition.prepare
             } | ForEach-Object { $_.Name })
         $Broken | Should -BeNullOrEmpty
+    }
+
+    It 'lets every quarantine tag picker accept a custom policy name' {
+        # Tenants run their own quarantine policies; a fixed list would block rebuilding a
+        # policy standard in baselines that the classic standard accepted.
+        $Fixed = foreach ($Entry in $script:Definitions) {
+            foreach ($Property in @($Entry.Definition.variables.PSObject.Properties)) {
+                if ($Property.Name -match 'QuarantineTag$' -and $Property.Value.creatable -ne $true) { "$($Entry.Definition.name).$($Property.Name)" }
+            }
+        }
+        @($Fixed) | Should -BeNullOrEmpty
+    }
+
+    It 'recommends only values a fixed picker offers' {
+        # Apply recommended saves the recommended value as is when no option matches it, and the
+        # write then sends a value the API rejects on every run.
+        $Broken = foreach ($Entry in $script:Definitions) {
+            foreach ($Property in @(($Entry.Definition.variables ?? [PSCustomObject]@{}).PSObject.Properties)) {
+                $Variable = $Property.Value
+                if ($Variable.type -ne 'autoComplete' -or $Variable.creatable -eq $true -or -not $Variable.options -or -not $Variable.PSObject.Properties['recommended']) { continue }
+                foreach ($Recommended in @($Variable.recommended)) {
+                    # Typed match: PowerShell's -contains treats $false and '' as equal.
+                    $Offered = foreach ($Value in @($Variable.options.value)) {
+                        if ($null -ne $Value -and $null -ne $Recommended -and $Value.GetType() -eq $Recommended.GetType() -and $Value -eq $Recommended) { $true; break }
+                    }
+                    if (-not $Offered) { "$($Entry.Definition.name).$($Property.Name) recommends '$Recommended'" }
+                }
+            }
+        }
+        @($Broken) | Should -BeNullOrEmpty
     }
 
     It 'requires a value for every variable that has no default' {
@@ -197,7 +235,7 @@ Describe 'Baseline executor contract' {
         $Executors.Count | Should -BeGreaterThan 0
 
         $Broken = @(foreach ($Executor in $Executors) {
-                $Path = Join-Path $script:RepoRoot "Modules/CIPPCore/Public/Baselines/$Executor.ps1"
+                $Path = Join-Path $script:RepoRoot "Modules/CIPPBaselines/Public/Executors/$Executor.ps1"
                 if (-not (Test-Path $Path)) { "$Executor (file missing)"; continue }
                 $Errors = $null
                 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$Errors)

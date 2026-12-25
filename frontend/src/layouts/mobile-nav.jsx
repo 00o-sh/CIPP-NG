@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
+import { CippIcons } from "../utils/icon-registry";
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import PropTypes from "prop-types";
 import { Box, Divider, InputAdornment, OutlinedInput, Stack, SwipeableDrawer, Typography } from "@mui/material";
-import { Search } from "@mui/icons-material";
 import { Logo } from "../components/logo";
 import { CippSponsor } from "../components/CippComponents/CippSponsor";
 import { Scrollbar } from "../components/scrollbar";
@@ -11,6 +11,7 @@ import { paths } from "../paths";
 import { MobileNavItem } from "./mobile-nav-item";
 import { SideNavBookmarks } from "./side-nav-bookmarks";
 import { useSettings } from "../hooks/use-settings";
+import { getMenuPathname } from "../utils/tab-menu-path";
 import { useSwipeCloseTransition } from "../hooks/use-swipe-close-transition";
 
 // 80% of the viewport truncated third-level labels at 320px (256px) and was absurd at
@@ -110,7 +111,7 @@ const filterNavItems = (items, query) =>
 
 export const MobileNav = (props) => {
   const { open, onClose, onOpen, items } = props;
-  const pathname = usePathname();
+  const pathname = getMenuPathname(usePathname(), items);
   const settings = useSettings();
   const swipeClose = useSwipeCloseTransition(open, onClose);
   const [search, setSearch] = useState("");
@@ -164,17 +165,18 @@ export const MobileNav = (props) => {
         >
           <Logo />
         </Box>
-        <OutlinedInput
-          fullWidth
-          size="small"
-          type="search"
-          placeholder="Search navigation…"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          inputProps={{ enterKeyHint: "search", "aria-label": "Search navigation" }}
+          <OutlinedInput
+            fullWidth
+            size="small"
+            type="search"
+            placeholder="Search navigation…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Search navigation"
+            slotProps={{ input: { enterKeyHint: "search" } }}
           startAdornment={
             <InputAdornment position="start">
-              <Search fontSize="small" />
+              <CippIcons.Search fontSize="small" />
             </InputAdornment>
           }
           sx={{ minHeight: 44 }}

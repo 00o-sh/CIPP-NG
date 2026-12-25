@@ -1,6 +1,6 @@
 import { useEffect } from "react";
+import { CippIcons } from "../../../../../utils/icon-registry";
 import { Alert, Box, Divider, IconButton, Tooltip, Typography } from "@mui/material";
-import { Sync } from "@mui/icons-material";
 import { Grid } from "@mui/system";
 import { useForm, useWatch } from "react-hook-form";
 import { Layout as DashboardLayout } from "../../../../../layouts/index";
@@ -11,6 +11,7 @@ import { useSettings } from "../../../../../hooks/use-settings";
 import { useRouter } from "next/router";
 import { ApiGetCall } from "../../../../../api/ApiCall";
 import countryList from "../../../../../data/countryList.json";
+import { workTimeOptions } from "../../../../../utils/get-onboarding-fixes";
 import timezoneList from "../../../../../data/timezoneList.json";
 
 // Work days options
@@ -174,7 +175,9 @@ const EditRoomMailbox = () => {
     <CippFormPage
       formControl={formControl}
       queryKey={`Room-${roomId}`}
-      title="Edit Room Mailbox"
+      title="Room Mailbox"
+      formPageType="Edit"
+      hideSubmit={!roomId}
       backButtonTitle="Room Mailboxes Overview"
       postUrl="/api/EditRoomMailbox"
       customDataformatter={(values) => ({
@@ -227,11 +230,16 @@ const EditRoomMailbox = () => {
 
         // Calendar Configuration
         WorkDays: values.WorkDays?.map((day) => day.value).join(","),
-        WorkHoursStartTime: values.WorkHoursStartTime,
-        WorkHoursEndTime: values.WorkHoursEndTime,
+        WorkHoursStartTime: values.WorkHoursStartTime?.value || values.WorkHoursStartTime,
+        WorkHoursEndTime: values.WorkHoursEndTime?.value || values.WorkHoursEndTime,
         WorkingHoursTimeZone: values.WorkingHoursTimeZone?.value || values.WorkingHoursTimeZone,
       })}
     >
+      {!roomId && (
+        <Alert severity="info">
+          No room mailbox selected. Open this page from the Room Mailboxes list.
+        </Alert>
+      )}
       {roomInfo.isFetching && (
         <CippFormSkeleton layout={[2, 3, 1, 2, 3, 2, 1, 2, 3, 1, 3, 1, 3, 1]} />
       )}
@@ -243,7 +251,7 @@ const EditRoomMailbox = () => {
               <Typography variant="subtitle1">Basic Information</Typography>
               <Tooltip title="Refresh">
                 <IconButton size="small" onClick={() => roomInfo.refetch()}>
-                  <Sync fontSize="small" />
+                  <CippIcons.Sync fontSize="small" />
                 </IconButton>
               </Tooltip>
             </Box>
@@ -474,7 +482,10 @@ const EditRoomMailbox = () => {
           </Grid>
           <Grid size={{ md: 4, xs: 12 }}>
             <CippFormComponent
-              type="time"
+              type="autoComplete"
+              options={workTimeOptions}
+              multiple={false}
+              creatable={false}
               label="Work Hours Start"
               name="WorkHoursStartTime"
               formControl={formControl}
@@ -482,7 +493,10 @@ const EditRoomMailbox = () => {
           </Grid>
           <Grid size={{ md: 4, xs: 12 }}>
             <CippFormComponent
-              type="time"
+              type="autoComplete"
+              options={workTimeOptions}
+              multiple={false}
+              creatable={false}
               label="Work Hours End"
               name="WorkHoursEndTime"
               formControl={formControl}
@@ -629,6 +643,6 @@ const EditRoomMailbox = () => {
   );
 };
 
-EditRoomMailbox.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+EditRoomMailbox.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default EditRoomMailbox;

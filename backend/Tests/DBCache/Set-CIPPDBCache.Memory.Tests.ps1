@@ -11,6 +11,7 @@
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     $CacheRoot = Join-Path $RepoRoot 'Modules/CIPPDB/Public/DBCache'
+    Add-Type -Path (Join-Path $RepoRoot 'Shared/CIPPSharp/bin/CIPPSharp.dll')
 
     function Get-CollectorPath {
         param([string]$Name)
@@ -22,12 +23,13 @@ BeforeAll {
     # --- dependency stubs -------------------------------------------------------------------
     function Write-LogMessage { param($headers, $API, $tenant, $message, $sev, $Sev2, $LogData) }
     function Get-CippException { param($Exception) }
-    function New-GraphGetRequest { param($uri, $tenantid, $scope, $AsApp, [bool]$noPagination, $Caller, [switch]$ComplexFilter, [switch]$Stream, $Headers) }
+    function New-GraphGetRequest { [CmdletBinding()] param($uri, $tenantid, $scope, $AsApp, [bool]$noPagination, $Caller, [switch]$ComplexFilter, [switch]$Stream, $Headers) }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-CIPPCopilotReport.ps1')
     # PowerShell parameter names are case-insensitive, so a single $AsApp binds both the -asapp
     # and -AsApp spellings the collectors use.
     function New-GraphBulkRequest { param($Requests, $tenantid, $AsApp, $scope) }
-    function New-ExoBulkRequest { param($tenantid, $cmdletArray, $useSystemMailbox, $Select, $ReturnWithCommand) }
-    function New-ExoRequest { param($cmdlet, $cmdParams, $Select, $Anchor, $useSystemMailbox, $tenantid, $NoAuthCheck, [switch]$Compliance, $ApiVersion, $ModuleVersion, [switch]$AsApp, [switch]$UseCertificate) }
+    function New-ExoBulkRequest { param($tenantid, $cmdletArray, $useSystemMailbox, $Select, $ReturnWithCommand, $TimeoutSec, $MaxConcurrency) }
+    function New-ExoRequest { param($cmdlet, $cmdParams, $Select, $Anchor, $useSystemMailbox, $tenantid, $NoAuthCheck, [switch]$Compliance, $ApiVersion, $ModuleVersion, [switch]$AsApp, [switch]$UseCertificate, [switch]$StreamPages) }
     function Test-CIPPStandardLicense { param($StandardName, $TenantFilter, $Preset, [switch]$SkipLog) }
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
     function Get-CIPPSPOSite { param($TenantFilter, $SiteUrl) @() }
@@ -36,6 +38,13 @@ BeforeAll {
     function Update-CippQueueEntry { param($RowKey, $TotalTasks, [switch]$IncrementTotalTasks) }
     function Start-CIPPOrchestrator { param($InputObject, $InputObjectGuid, [switch]$CallerIsQueueTrigger) }
     function Get-ExoOnlineStringBytes { param($SizeString) }
+    function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) if ($Type -eq 'SharePointSiteUsage') { $script:CachedRows } }
+    function Get-CippTable { param($tablename) @{ TableName = $tablename } }
+    function ConvertTo-CIPPODataFilterValue { param($Value, $Type) [string]$Value }
+    function Get-CIPPAzDataTableEntity {
+        param($TableName, $Filter, $Property)
+        if ($TableName -eq 'CippReportingDB' -and $Filter -like "*RowKey ge 'SharePointSiteUsage-'*") { return $script:CachedRows }
+    }
 
     # Recording stand-in for the real writer. Mirrors its parameter surface so binding behaves the
     # same (pipeline + -Data alias), and records one entry per invocation with the rows it received.
@@ -85,6 +94,7 @@ BeforeAll {
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPAutoExpandingArchiveState.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-SPOUsageRootWebTemplate.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPSharePointSiteUsageRows.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Start-CIPPMailboxDataStage.ps1')
 
     . (Get-CollectorPath 'Set-CIPPDBCacheGroups')
     . (Get-CollectorPath 'Set-CIPPDBCacheTeams')
@@ -93,12 +103,14 @@ BeforeAll {
     . (Get-CollectorPath 'Set-CIPPDBCacheMailboxes')
     . (Get-CollectorPath 'Set-CIPPDBCacheUserRegistrationDetails')
     . (Get-CollectorPath 'Set-CIPPDBCacheCopilotUsageUserDetail')
+    . (Get-CollectorPath 'Set-CIPPDBCacheTeamsActivity')
 }
 
 Describe 'DBCache collectors reworked for bounded memory' {
 
     BeforeEach {
         $script:DbWrites = [System.Collections.Generic.List[object]]::new()
+        $script:CachedRows = @()
         Mock -CommandName Write-LogMessage -MockWith { }
         Mock -CommandName Get-CippException -MockWith { [pscustomobject]@{ NormalizedError = 'boom' } }
         Mock -CommandName Test-CIPPStandardLicense -MockWith { $true }
@@ -135,9 +147,45 @@ Describe 'DBCache collectors reworked for bounded memory' {
             ($Rows | Where-Object id -EQ 'g2').members.id | Should -Be @('u2')
         }
 
+        It 'selects deviceId on members so the documentation syncs can match device members to Intune devices' {
+            Mock -CommandName New-GraphGetRequest -MockWith { [pscustomobject]@{ id = 'g1'; displayName = 'One'; groupTypes = @(); mailEnabled = $false; securityEnabled = $true } }
+            Mock -CommandName New-GraphBulkRequest -MockWith { [pscustomobject]@{ id = 'g1'; body = [pscustomobject]@{ value = @() } } }
+
+            Set-CIPPDBCacheGroups -TenantFilter 'contoso.com'
+
+            Should -Invoke New-GraphBulkRequest -Times 1 -Exactly -ParameterFilter { $Requests[0].url -like '*$select=id,displayName,userPrincipalName,deviceId' }
+        }
+
         It 'emits the computed properties in the documented order' {
             Mock -CommandName New-GraphGetRequest -MockWith {
-                @([pscustomobject]@{ id = 'g1'; displayName = 'One'; mail = 'one@contoso.com'; groupTypes = @('Unified'); mailEnabled = $true; securityEnabled = $false; resourceProvisioningOptions = @('Team') })
+                @([pscustomobject]@{ id = 'g1'; displayName = 'One'; mail = 'one@contoso.com'; groupTypes = @('Unified'); mailEnabled = $true; securityEnabled = $false; resourceProvisioningOptions = @('Team'); owners = @([pscustomobject]@{ id = 'o1'; userPrincipalName = 'owner1@contoso.com' }) })
+            }
+            Mock -CommandName New-GraphBulkRequest -MockWith {
+                @([pscustomobject]@{ id = 'g1'; body = [pscustomobject]@{ value = @([pscustomobject]@{ id = 'u1'; userPrincipalName = 'user1@contoso.com' }) } })
+            }
+
+            Set-CIPPDBCacheGroups -TenantFilter 'contoso.com'
+
+            Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter { $Stream.IsPresent }
+            $Row = $script:DbWrites[0].Rows[0]
+            # membersCsv/ownersCsv are precomputed so the paged list read can stream the blob
+            # verbatim; both sit next to their source arrays in the emitted order. hasOwner is
+            # set unconditionally right after, so the AsRawJson paged read has a stable owner
+            # flag even for a genuinely owner-less group (where ownersCsv itself never gets set).
+            $Added = @($Row.PSObject.Properties.Name) | Select-Object -Last 9
+            $Added | Should -Be @('members', 'membersCsv', 'ownersCsv', 'hasOwner', 'primDomain', 'teamsEnabled', 'dynamicGroupBool', 'groupType', 'calculatedGroupType')
+            $Row.membersCsv | Should -Be 'user1@contoso.com'
+            $Row.ownersCsv | Should -Be 'owner1@contoso.com'
+            $Row.hasOwner | Should -BeTrue
+            $Row.groupType | Should -Be 'Microsoft 365'
+            $Row.calculatedGroupType | Should -Be 'm365'
+            $Row.primDomain | Should -Be 'contoso.com'
+            $Row.teamsEnabled | Should -BeTrue
+        }
+
+        It 'sets hasOwner to false for a genuinely owner-less group' {
+            Mock -CommandName New-GraphGetRequest -MockWith {
+                @([pscustomobject]@{ id = 'g1'; displayName = 'One'; mail = 'one@contoso.com'; groupTypes = @('Unified'); mailEnabled = $true; securityEnabled = $false; resourceProvisioningOptions = @('Team'); owners = @() })
             }
             Mock -CommandName New-GraphBulkRequest -MockWith {
                 @([pscustomobject]@{ id = 'g1'; body = [pscustomobject]@{ value = @() } })
@@ -145,14 +193,9 @@ Describe 'DBCache collectors reworked for bounded memory' {
 
             Set-CIPPDBCacheGroups -TenantFilter 'contoso.com'
 
-            Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter { $Stream.IsPresent }
             $Row = $script:DbWrites[0].Rows[0]
-            $Added = @($Row.PSObject.Properties.Name) | Select-Object -Last 6
-            $Added | Should -Be @('members', 'primDomain', 'teamsEnabled', 'dynamicGroupBool', 'groupType', 'calculatedGroupType')
-            $Row.groupType | Should -Be 'Microsoft 365'
-            $Row.calculatedGroupType | Should -Be 'm365'
-            $Row.primDomain | Should -Be 'contoso.com'
-            $Row.teamsEnabled | Should -BeTrue
+            $Row.hasOwner | Should -BeFalse
+            $Row.PSObject.Properties.Name | Should -Not -Contain 'ownersCsv'
         }
 
         It 'omits the members property entirely when no member lookup ran' {
@@ -212,16 +255,26 @@ Describe 'DBCache collectors reworked for bounded memory' {
             $script:DbWrites[0].EndRan | Should -BeTrue
         }
 
-        It 'writes nothing when the stream is empty, preserving the previous cache' {
+        It 'records a tenant with no groups as collected without writing rows' {
+            # Issue 1252: without the count row a tenant with no groups read as never collected forever.
             Mock -CommandName New-GraphGetRequest -MockWith { @() }
             Mock -CommandName New-GraphBulkRequest -MockWith { throw 'should not be called' }
 
             Set-CIPPDBCacheGroups -TenantFilter 'contoso.com'
 
-            Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter { $Stream.IsPresent }
+            Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter { $Stream.IsPresent -and $ErrorAction -eq 'Stop' }
             Should -Invoke New-GraphBulkRequest -Times 0 -Exactly
             $script:DbWrites.Count | Should -Be 1
             $script:DbWrites[0].Rows.Count | Should -Be 0
+            $script:DbWrites[0].AddCount | Should -BeTrue
+            $script:DbWrites[0].EndRan | Should -BeTrue
+        }
+
+        It 'does not record the tenant as collected when the group read fails' {
+            Mock -CommandName New-GraphGetRequest -MockWith { throw 'Insufficient privileges' }
+
+            Set-CIPPDBCacheGroups -TenantFilter 'contoso.com'
+
             $script:DbWrites[0].EndRan | Should -BeFalse
         }
 
@@ -349,6 +402,46 @@ Describe 'DBCache collectors reworked for bounded memory' {
             ($script:DbWrites | Where-Object Type -EQ 'SharePointSiteUsage').Rows[0].reportRefreshDate | Should -Not -BeNullOrEmpty
         }
 
+        It 'records the month-start storage and no growth on the first collection' {
+            Set-CIPPDBCacheSharePointSiteUsage -TenantFilter 'contoso.com'
+
+            $Usage = ($script:DbWrites | Where-Object Type -EQ 'SharePointSiteUsage').Rows[0]
+            $Usage.monthStartDate | Should -Be (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+            $Usage.monthStartStorageBytes | Should -Be 1073741824
+            $Usage.previousMonthStartDate | Should -BeNullOrEmpty
+            $Usage.storageGrowthInBytes | Should -BeNullOrEmpty
+        }
+
+        It 'keeps this month''s start and reports growth since the previous month''s start' {
+            $Month = (Get-Date).ToUniversalTime().ToString('yyyy-MM')
+            $script:CachedRows = @(
+                [pscustomobject]@{ RowKey = 'SharePointSiteUsage-Count' }
+                [pscustomobject]@{ RowKey = 'SharePointSiteUsage-site-1'; Data = (@{ siteId = 'site-1'; monthStartDate = "$Month-01"; monthStartStorageBytes = 900; previousMonthStartDate = '2000-01-01'; previousMonthStartStorageBytes = 73741824 } | ConvertTo-Json) }
+            )
+            Set-CIPPDBCacheSharePointSiteUsage -TenantFilter 'contoso.com'
+
+            $Usage = ($script:DbWrites | Where-Object Type -EQ 'SharePointSiteUsage').Rows
+            $Usage[0].monthStartDate | Should -Be "$Month-01"
+            $Usage[0].monthStartStorageBytes | Should -Be 900
+            $Usage[0].storageGrowthInBytes | Should -Be 1000000000
+            $Usage[0].storageGrowthSince | Should -Be '2000-01-01'
+            $Usage[1].storageGrowthInBytes | Should -BeNullOrEmpty
+        }
+
+        It 'moves last month''s start to the previous slot when a new month begins' {
+            $script:CachedRows = @(
+                [pscustomobject]@{ RowKey = 'SharePointSiteUsage-site-1'; Data = (@{ siteId = 'site-1'; monthStartDate = '2000-02-01'; monthStartStorageBytes = 1073741000; previousMonthStartDate = '2000-01-01'; previousMonthStartStorageBytes = 5 } | ConvertTo-Json) }
+            )
+            Set-CIPPDBCacheSharePointSiteUsage -TenantFilter 'contoso.com'
+
+            $Usage = ($script:DbWrites | Where-Object Type -EQ 'SharePointSiteUsage').Rows[0]
+            $Usage.previousMonthStartDate | Should -Be '2000-02-01'
+            $Usage.monthStartDate | Should -Be (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+            $Usage.monthStartStorageBytes | Should -Be 1073741824
+            $Usage.storageGrowthInBytes | Should -Be 824
+            $Usage.storageGrowthSince | Should -Be '2000-02-01'
+        }
+
         It 'merges file-level archive fields from Get-CIPPSPOSite into the site listing' {
             Mock -CommandName Get-CIPPSPOSite -MockWith {
                 @(
@@ -450,7 +543,7 @@ Describe 'DBCache collectors reworked for bounded memory' {
     Context 'Set-CIPPDBCacheMailboxes' {
         BeforeEach {
             # 5 mailboxes; m1 grants send-on-behalf to m5's directory id.
-            $Mailboxes = 1..5 | ForEach-Object {
+            $script:TestMailboxes = 1..5 | ForEach-Object {
                 [pscustomobject]@{
                     id                        = "id-$_"
                     ExternalDirectoryObjectId = "id-$_"
@@ -462,9 +555,8 @@ Describe 'DBCache collectors reworked for bounded memory' {
                     GrantSendOnBehalfTo       = if ($_ -eq 1) { @('id-5') } else { @() }
                 }
             }
-            Mock -CommandName New-ExoBulkRequest -MockWith {
-                @{ 'Get-Mailbox' = $Mailboxes; 'Get-User' = @() }
-            }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-Mailbox' } -MockWith { [pscustomobject]@{ Value = $script:TestMailboxes } }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-User' } -MockWith { }
             Mock -CommandName New-GraphGetRequest -MockWith { @() }
         }
 
@@ -492,9 +584,9 @@ Describe 'DBCache collectors reworked for bounded memory' {
             Mock -CommandName Start-CIPPOrchestrator -MockWith {
                 if ($InputObject.OrchestratorName -like 'MailboxPermissions*') { $script:Captured = $InputObject }
             }
-            # 120 mailboxes -> 3 permission batches of 50/50/20. The delegate (id-120) sits in batch 3,
+            # 400 mailboxes -> 3 permission batches of 160/160/80. The delegate (id-400) sits in batch 3,
             # so batches 1 and 2 must still carry it for the id -> UPN lookup to resolve.
-            $Many = 1..120 | ForEach-Object {
+            $Many = 1..400 | ForEach-Object {
                 [pscustomobject]@{
                     id                        = "id-$_"
                     ExternalDirectoryObjectId = "id-$_"
@@ -503,22 +595,55 @@ Describe 'DBCache collectors reworked for bounded memory' {
                     PrimarySMTPAddress        = "u$_@contoso.com"
                     ArchiveGuid               = '00000000-0000-0000-0000-000000000000'
                     EmailAddresses            = @()
-                    GrantSendOnBehalfTo       = if ($_ -eq 1) { @('id-120') } else { @() }
+                    GrantSendOnBehalfTo       = if ($_ -eq 1) { @('id-400') } else { @() }
                 }
             }
-            Mock -CommandName New-ExoBulkRequest -MockWith { @{ 'Get-Mailbox' = $Many; 'Get-User' = @() } }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-Mailbox' } -MockWith { [pscustomobject]@{ Value = $Many } }
 
             Set-CIPPDBCacheMailboxes -TenantFilter 'contoso.com' -Types @('Permissions')
 
             $Batches = @($script:Captured.Batch)
             $Batches.Count | Should -Be 3
-            # Batch 1: its own 50 + the single delegate entry appended = 51. Crucially not 120.
-            @($Batches[0].MailboxData).Count | Should -Be 51
-            @($Batches[0].MailboxData)[-1].UPN | Should -Be 'u120@contoso.com'
+            # Batch 1: its own 160 + the single delegate entry appended = 161. Crucially not 400.
+            @($Batches[0].MailboxData).Count | Should -Be 161
+            @($Batches[0].MailboxData)[-1].UPN | Should -Be 'u400@contoso.com'
             # The appended delegate entry carries no GrantSendOnBehalfTo, so it emits no rows itself.
             @($Batches[0].MailboxData)[-1].GrantSendOnBehalfTo | Should -BeNullOrEmpty
             # Batch 3 already contains the delegate, so nothing is appended.
-            @($Batches[2].MailboxData).Count | Should -Be 20
+            @($Batches[2].MailboxData).Count | Should -Be 80
+        }
+
+        It 'starts only the permissions stage; calendar and rules follow from its store step' {
+            $script:Runs = [System.Collections.Generic.List[object]]::new()
+            Mock -CommandName Start-CIPPOrchestrator -MockWith { $script:Runs.Add($InputObject) }
+            $Many = 1..400 | ForEach-Object {
+                [pscustomobject]@{ id = "id-$_"; ExternalDirectoryObjectId = "id-$_"; UserPrincipalName = "u$_@contoso.com"; DisplayName = "User $_"; PrimarySMTPAddress = "u$_@contoso.com"; ArchiveGuid = '00000000-0000-0000-0000-000000000000'; EmailAddresses = @(); GrantSendOnBehalfTo = @() }
+            }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-Mailbox' } -MockWith { [pscustomobject]@{ Value = $Many } }
+
+            Set-CIPPDBCacheMailboxes -TenantFilter 'contoso.com'
+
+            $script:Runs.Count | Should -Be 1
+            $Run = $script:Runs[0]
+            $Run.OrchestratorName | Should -Be 'MailboxPermissions_contoso.com'
+            $Run.MaxConcurrency | Should -Be 1
+            $Run.PostExecution.FunctionName | Should -Be 'StoreMailboxData'
+            $Run.PostExecution.Parameters.Type | Should -Be 'Permissions'
+            $Run.PostExecution.Parameters.Remaining | Should -Be @('CalendarPermissions', 'Rules')
+            @($Run.Batch | ForEach-Object { @($_.Mailboxes).Count }) | Should -Be @(160, 160, 80)
+            @($Run.Batch.FunctionName | Sort-Object -Unique) | Should -Be @('GetMailboxPermissionsBatch')
+        }
+
+        It 'starts with the first requested type when permissions are not asked for' {
+            $script:Runs = [System.Collections.Generic.List[object]]::new()
+            Mock -CommandName Start-CIPPOrchestrator -MockWith { $script:Runs.Add($InputObject) }
+
+            Set-CIPPDBCacheMailboxes -TenantFilter 'contoso.com' -Types @('Rules')
+
+            $script:Runs.Count | Should -Be 1
+            $script:Runs[0].OrchestratorName | Should -Be 'MailboxRules_contoso.com'
+            @($script:Runs[0].Batch.Mailboxes) | Should -Be @('u1@contoso.com', 'u2@contoso.com', 'u3@contoso.com', 'u4@contoso.com', 'u5@contoso.com')
+            @($script:Runs[0].PostExecution.Parameters.Remaining).Count | Should -Be 0
         }
 
         It 'still writes every mailbox row' {
@@ -536,7 +661,7 @@ Describe 'DBCache collectors reworked for bounded memory' {
                 [pscustomobject]@{ id = 'id-1'; ExternalDirectoryObjectId = 'id-1'; UserPrincipalName = 'u1@contoso.com'; DisplayName = 'User 1'; PrimarySMTPAddress = 'u1@contoso.com'; ArchiveGuid = '00000000-0000-0000-0000-000000000000'; EmailAddresses = @(); GrantSendOnBehalfTo = @(); AutoExpandingArchiveEnabled = $true }
                 [pscustomobject]@{ id = 'id-2'; ExternalDirectoryObjectId = 'id-2'; UserPrincipalName = 'u2@contoso.com'; DisplayName = 'User 2'; PrimarySMTPAddress = 'u2@contoso.com'; ArchiveGuid = '00000000-0000-0000-0000-000000000000'; EmailAddresses = @(); GrantSendOnBehalfTo = @(); AutoExpandingArchiveEnabled = $false }
             )
-            Mock -CommandName New-ExoBulkRequest -MockWith { @{ 'Get-Mailbox' = $Mixed; 'Get-User' = @() } }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-Mailbox' } -MockWith { [pscustomobject]@{ Value = $Mixed } }
 
             Set-CIPPDBCacheMailboxes -TenantFilter 'contoso.com' -Types @('None')
 
@@ -556,6 +681,24 @@ Describe 'DBCache collectors reworked for bounded memory' {
             $Rows.Count | Should -Be 5
             @($Rows.AutoExpandingArchive) | Should -Not -Contain $false
             @($Rows.AutoExpandingArchiveScope) | Select-Object -Unique | Should -Be 'Organization'
+        }
+
+        It 'writes every page through one writer and joins Get-User fields from their own pages' {
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-User' } -MockWith {
+                [pscustomobject]@{ Value = @([pscustomobject]@{ ExternalDirectoryObjectId = 'id-5'; RemotePowerShellEnabled = $true; Guid = 'g-5'; Identity = 'i-5' }) }
+            }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-Mailbox' } -MockWith {
+                [pscustomobject]@{ Value = @($script:TestMailboxes[0..2]) }
+                [pscustomobject]@{ Value = @($script:TestMailboxes[3..4]) }
+            }
+
+            Set-CIPPDBCacheMailboxes -TenantFilter 'contoso.com' -Types @('None')
+
+            $Writes = @($script:DbWrites | Where-Object Type -EQ 'Mailboxes')
+            $Writes.Count | Should -Be 1
+            @($Writes[0].Rows.UPN) | Should -Be @('u1@contoso.com', 'u2@contoso.com', 'u3@contoso.com', 'u4@contoso.com', 'u5@contoso.com')
+            $Writes[0].Rows[4].RemotePowerShellEnabled | Should -BeTrue
+            $Writes[0].Rows[4].Identity | Should -Be 'i-5'
         }
 
         It 'keeps caching mailboxes when the organization config lookup fails' {
@@ -621,6 +764,21 @@ Describe 'DBCache collectors reworked for bounded memory' {
             $script:DbWrites.Count | Should -Be 1
             $script:DbWrites[0].Rows.Count | Should -Be 0
             $script:DbWrites[0].AddCount | Should -BeTrue
+        }
+    }
+
+    Context 'Set-CIPPDBCacheTeamsActivity' {
+        It 'streams each CSV row into the writer with the cached fields' {
+            Mock -CommandName New-GraphGetRequest -MockWith {
+                "Report Refresh Date,User Principal Name,Last Activity Date,Team Chat Message Count,Call Count,Meeting Count,Report Period`r`n2026-12-13,a@contoso.com,2026-12-01,4,2,1,30`r`n2026-12-13,,,0,0,0,30`r`n"
+            }
+
+            Set-CIPPDBCacheTeamsActivity -TenantFilter 'contoso.com'
+
+            $script:DbWrites.Count | Should -Be 1
+            $script:DbWrites[0].Type | Should -Be 'TeamsActivityTeamsUserActivityUser'
+            $script:DbWrites[0].AddCount | Should -BeTrue
+            ($script:DbWrites[0].Rows | ConvertTo-Json -Compress) | Should -BeExactly '[{"id":"a@contoso.com","UPN":"a@contoso.com","LastActive":"2026-12-01","TeamsChat":"4","CallCount":"2","MeetingCount":"1"},{"id":null,"UPN":"","LastActive":"","TeamsChat":"0","CallCount":"0","MeetingCount":"0"}]'
         }
     }
 }

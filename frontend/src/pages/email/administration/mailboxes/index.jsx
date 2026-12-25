@@ -2,6 +2,7 @@ import { Layout as DashboardLayout } from '../../../../layouts/index'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
 import CippExchangeActions from '../../../../components/CippComponents/CippExchangeActions'
 import { CippSharedMailboxDrawer } from '../../../../components/CippComponents/CippSharedMailboxDrawer.jsx'
+import { CippBulkSharedMailboxDrawer } from '../../../../components/CippComponents/CippBulkSharedMailboxDrawer.jsx'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 import {
   CippAnonymizedReportAlert,
@@ -19,6 +20,7 @@ const Page = () => {
     syncTitle: 'Sync Mailboxes',
     allowToggle: true,
     defaultCached: true,
+    serverPagination: true,
   })
 
   // Anonymized report names break the usage merge in the Mailboxes cache sync, leaving
@@ -87,11 +89,15 @@ const Page = () => {
       <CippTablePage
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={CippExchangeActions()}
         offCanvas={offCanvas}
         simpleColumns={simpleColumns}
         filters={filterList}
+        // Paged cache reads arrive in table walk order, not sorted like the unpaged report.
+        defaultSorting={[{ id: 'displayName', desc: false }]}
         tableFilter={
           <CippAnonymizedReportAlert show={reportDB.useReportDB && allZeroStorage}>
             All mailboxes report 0 storage used, which usually means Microsoft 365 report
@@ -103,6 +109,7 @@ const Page = () => {
             alignItems: "center"
           }}>
             <CippSharedMailboxDrawer />
+            <CippBulkSharedMailboxDrawer />
           </Stack>
         }
         dataSourceControls={reportDB.controls}
@@ -112,6 +119,6 @@ const Page = () => {
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>
 
 export default Page

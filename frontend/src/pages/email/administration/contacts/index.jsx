@@ -1,14 +1,28 @@
 import { useMemo } from "react";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "./tabOptions.json";
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { CloudSync, Edit } from "@mui/icons-material";
-import TrashIcon from "@heroicons/react/24/outline/TrashIcon";
 import { CippAddContactDrawer } from "../../../../components/CippComponents/CippAddContactDrawer";
+import { CippBulkContactDrawer } from "../../../../components/CippComponents/CippBulkContactDrawer";
 import { CippDeployContactTemplateDrawer } from "../../../../components/CippComponents/CippDeployContactTemplateDrawer";
+import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
 
 const Page = () => {
   const pageTitle = "Contacts";
   const cardButtonPermissions = ["Exchange.Contact.ReadWrite"];
+  const reportDB = useCippReportDB({
+    apiUrl: "/api/ListContacts",
+    queryKey: "Contacts",
+    cacheName: "ExoMailContacts",
+    syncTitle: "Sync Contacts",
+    allowToggle: true,
+    defaultCached: false,
+    allowAllTenantSync: true,
+    serverPagination: true,
+    cacheColumns: [],
+  });
   const actions = useMemo(
     () => [
       {
@@ -17,15 +31,15 @@ const Page = () => {
         pinned: true,
         multiPost: false,
         postEntireRow: true,
-        icon: <Edit />,
+        icon: <CippIcons.Edit />,
         color: "warning",
-        condition: (row) => !row.IsDirSynced,
+        condition: (row) => row.IsDirSynced === false,
       },
       {
         label: "Set Source of Authority",
         type: "POST",
         url: "/api/ExecSetCloudManaged",
-        icon: <CloudSync />,
+        icon: <CippIcons.CloudSync />,
         data: {
           ID: "graphId",
           displayName: "DisplayName",
@@ -83,29 +97,51 @@ const Page = () => {
         confirmText:
           "Are you sure you want to delete this contact? Remember this will not work if the contact is AD Synced.",
         color: "danger",
-        icon: <TrashIcon />,
-        condition: (row) => !row.IsDirSynced,
+        icon: <CippIcons.Delete />,
+        condition: (row) => row.IsDirSynced === false,
       },
     ],
     []
   );
 
-  const simpleColumns = ["DisplayName", "WindowsEmailAddress", "Company", "IsDirSynced"];
+  const simpleColumns = [
+    ...reportDB.cacheColumns,
+    "DisplayName",
+    "WindowsEmailAddress",
+    "Company",
+    "IsDirSynced",
+  ];
   return (
-    <CippTablePage
-      title={pageTitle}
-      apiUrl="/api/ListContacts"
-      actions={actions}
-      simpleColumns={simpleColumns}
-      cardButton={
-        <>
-          <CippAddContactDrawer requiredPermissions={cardButtonPermissions} />
-          <CippDeployContactTemplateDrawer requiredPermissions={cardButtonPermissions} />
-        </>
-      }
-    />
+    <>
+      <CippTablePage
+        title={pageTitle}
+        apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
+        queryKey={reportDB.resolvedQueryKey}
+        actions={actions}
+        simpleColumns={simpleColumns}
+        cardButton={
+          <>
+            {!reportDB.isAllTenants && (
+              <>
+                <CippAddContactDrawer requiredPermissions={cardButtonPermissions} />
+                <CippBulkContactDrawer requiredPermissions={cardButtonPermissions} />
+              </>
+            )}
+            <CippDeployContactTemplateDrawer requiredPermissions={cardButtonPermissions} />
+          </>
+        }
+        dataSourceControls={reportDB.controls}
+      />
+      {reportDB.syncDialog}
+    </>
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+);
 export default Page;

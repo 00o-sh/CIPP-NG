@@ -18,18 +18,24 @@
 # report drift that production never sees.
 
 BeforeAll {
-    $script:RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
-    $Baselines = Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Baselines'
+    $script:RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
+    . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Resolve-CIPPBaselineDirectoryReference.ps1')
+    $Baselines = Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public'
 
     function New-CIPPDbRequest { param($TenantFilter, $Type) }
+    function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) }
     function Write-LogMessage { param($API, $tenant, $message, $Sev, $LogData) }
+    function New-GraphBulkRequest { param($tenantid, $Requests) }
 
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneCompareExclusions.ps1')
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Compare-CIPPIntuneObject.ps1')
-    . (Join-Path $Baselines 'Get-CIPPBaselineCacheRows.ps1')
-    . (Join-Path $Baselines 'Get-CIPPBaselineDeviceRegistrationPolicyState.ps1')
-    . (Join-Path $Baselines 'Get-CIPPBaselineDisableBasicAuthSMTPState.ps1')
-    . (Join-Path $Baselines 'Get-CIPPBaselineActivityBasedTimeoutState.ps1')
+    . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCommand.ps1')
+    . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCacheRows.ps1')
+    . (Join-Path $Baselines 'Helpers/Test-CIPPBaselineCacheCollected.ps1')
+    . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineDeviceRegistrationPolicyState.ps1')
+    . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineDisableBasicAuthSMTPState.ps1')
+    . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineActivityBasedTimeoutState.ps1')
+    . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineAutopilotStatusPageState.ps1')
 
     $script:Tenant = 'contoso.onmicrosoft.com'
 
@@ -102,6 +108,137 @@ Describe 'Get-CIPPBaselineDeviceRegistrationPolicyState' {
     It 'reports a null Current when nothing is cached' {
         Mock New-CIPPDbRequest { @() }
         (Get-CIPPBaselineDeviceRegistrationPolicyState -Item $null -TenantFilter $script:Tenant).Current | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-CIPPBaselineDeviceRegistrationPolicyState selected join groups' {
+    BeforeAll {
+        $script:Enumerated = '#microsoft.graph.enumeratedDeviceRegistrationMembership'
+        $script:Groups = @(
+            @{ id = 'aaaa-1'; displayName = 'Device Joiners' }
+            @{ id = 'bbbb-2'; displayName = 'IT Staff' }
+            @{ id = 'cccc-3'; displayName = 'Twin' }
+            @{ id = 'dddd-4'; displayName = 'Twin' }
+        ) | ConvertTo-Cached
+        $script:Users = @(
+            @{ id = 'uuuu-1'; userPrincipalName = 'itadmin@contoso.com' }
+            @{ id = 'uuuu-2'; userPrincipalName = 'tech@contoso.com' }
+        ) | ConvertTo-Cached
+        function New-JoinItem { param($Groups, $Users) [PSCustomObject]@{ Variables = [PSCustomObject]@{ allowedToJoin = @{ label = 'Selected users and groups'; value = $script:Enumerated }; allowedToJoinGroups = $Groups; allowedToJoinUsers = $Users } } }
+    }
+    BeforeEach {
+        $script:PolicyGroups = @('bbbb-2', 'aaaa-1')
+        $script:PolicyUsers = @()
+        Mock New-CIPPDbRequest {
+            if ($Type -eq 'Groups') { return $script:Groups }
+            if ($Type -eq 'Users') { return $script:Users }
+            @(@{ azureADJoin = @{ isAdminConfigurable = $true; allowedToJoin = @{ '@odata.type' = $script:Enumerated; users = $script:PolicyUsers; groups = $script:PolicyGroups } } } | ConvertTo-Cached)
+        }
+        Mock New-GraphBulkRequest { foreach ($Request in $Requests) { @{ id = $Request.id; status = 200; body = @{ value = @() } } } }
+    }
+
+    It 'resolves names and ids and grades the same groups compliant in any order' {
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'device joiners, bbbb-2') -TenantFilter $script:Tenant
+        $Prepared.Current.allowedToJoinGroupIds | Should -Be @('aaaa-1', 'bbbb-2')
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'drifts when the tenant allows a different set of groups' {
+        $script:PolicyGroups = @('aaaa-1')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners, IT Staff') -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 1
+    }
+
+    It 'refuses to grade a name it cannot resolve to exactly one group' {
+        foreach ($Groups in @('Nobody', 'Twin', '')) {
+            $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem $Groups) -TenantFilter $script:Tenant
+            $Prepared.Current | Should -BeNullOrEmpty
+            $Prepared.ConfigError | Should -BeTrue
+        }
+    }
+
+    It 'looks up a group missing from the cache live, so a group created since the last refresh resolves' {
+        $script:PolicyGroups = @('eeee-5')
+        Mock New-GraphBulkRequest { @{ id = $Requests[0].id; status = 200; body = (@{ value = @(@{ id = 'eeee-5'; displayName = 'New Joiners' }) } | ConvertTo-Cached) } }
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'New Joiners') -TenantFilter $script:Tenant
+        $Prepared.Current.allowedToJoinGroupIds | Should -Be @('eeee-5')
+        $Prepared.Expected.allowedToJoinGroups | Should -Be 'New Joiners (eeee-5)'
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+        Should -Invoke New-GraphBulkRequest -Times 1 -ParameterFilter { $Requests.Count -eq 1 -and $Requests[0].url -like 'groups?$filter=displayName%20eq%20%27New%20Joiners%27*' }
+    }
+
+    It 'does not look up live what the cache already resolves' {
+        $null = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners, bbbb-2' 'itadmin@contoso.com') -TenantFilter $script:Tenant
+        Should -Invoke New-GraphBulkRequest -Times 0
+    }
+
+    It 'reports a failed live lookup as missing data, not as a settings error' {
+        Mock New-GraphBulkRequest { @{ id = $Requests[0].id; status = 403; body = @{ error = @{ message = 'Insufficient privileges' } } } }
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Nobody') -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.ConfigError | Should -BeFalse
+        $Prepared.NoDataReason | Should -BeLike "*looking up the group 'Nobody' failed: Insufficient privileges*"
+    }
+
+    It 'finds a user missing from the cache live and treats a 404 as not found' {
+        Mock New-GraphBulkRequest {
+            foreach ($Request in $Requests) {
+                if ($Request.url -like 'users/new%40contoso.com*') { @{ id = $Request.id; status = 200; body = (@{ id = 'uuuu-9'; userPrincipalName = 'new@contoso.com' } | ConvertTo-Cached) } }
+                else { @{ id = $Request.id; status = 404; body = @{ error = @{ message = 'Not found' } } } }
+            }
+        }
+        $script:PolicyUsers = @('uuuu-9')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem '' 'new@contoso.com') -TenantFilter $script:Tenant
+        $Prepared.Current.allowedToJoinUserIds | Should -Be @('uuuu-9')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem '' 'gone@contoso.com') -TenantFilter $script:Tenant
+        $Prepared.ConfigError | Should -BeTrue
+        $Prepared.NoDataReason | Should -BeLike "*no user 'gone@contoso.com' exists in this tenant*"
+    }
+
+    It 'resolves users by UPN or id alongside groups and grades them compliant' {
+        $script:PolicyUsers = @('uuuu-2', 'uuuu-1')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners, IT Staff' 'ITADMIN@contoso.com, uuuu-2') -TenantFilter $script:Tenant
+        $Prepared.Current.allowedToJoinUserIds | Should -Be @('uuuu-1', 'uuuu-2')
+        $Prepared.Expected.allowedToJoinUsers | Should -Be 'itadmin@contoso.com (uuuu-1), tech@contoso.com (uuuu-2)'
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'accepts users with no groups and leaves the tenant groups ungraded' {
+        $script:PolicyUsers = @('uuuu-1')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem '' 'itadmin@contoso.com') -TenantFilter $script:Tenant
+        $Prepared.ConfigError | Should -BeNullOrEmpty
+        $Prepared.Expected.PSObject.Properties.Name | Should -Not -Contain 'allowedToJoinGroups'
+        $Prepared.Current.allowedToJoinGroupIds | Should -BeNullOrEmpty
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+        Should -Invoke New-CIPPDbRequest -Times 0 -ParameterFilter { $Type -eq 'Groups' }
+    }
+
+    It 'leaves the tenant users ungraded when the baseline lists no users' {
+        $script:PolicyUsers = @('uuuu-2')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners, IT Staff') -TenantFilter $script:Tenant
+        $Prepared.Expected.PSObject.Properties.Name | Should -Not -Contain 'allowedToJoinUsers'
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'drifts when the tenant allows a different set of users' {
+        $script:PolicyUsers = @('uuuu-2')
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners, IT Staff' 'itadmin@contoso.com') -TenantFilter $script:Tenant
+        $Prepared.Current.allowedToJoinUsers | Should -Be 'tech@contoso.com (uuuu-2)'
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 1
+    }
+
+    It 'refuses to grade a user it cannot find' {
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item (New-JoinItem 'Device Joiners' 'nobody@contoso.com') -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.ConfigError | Should -BeTrue
+        $Prepared.NoDataReason | Should -BeLike "*no user 'nobody@contoso.com' exists in this tenant*"
+    }
+
+    It 'leaves the other modes to the definition and never reads groups' {
+        $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ allowedToJoin = '#microsoft.graph.noDeviceRegistrationMembership' } }
+        $Prepared = Get-CIPPBaselineDeviceRegistrationPolicyState -Item $Item -TenantFilter $script:Tenant
+        $Prepared.Expected | Should -BeNullOrEmpty
+        Should -Invoke New-CIPPDbRequest -Times 0 -ParameterFilter { $Type -eq 'Groups' }
     }
 }
 
@@ -192,6 +329,14 @@ Describe 'Get-CIPPBaselineCacheRows' {
         $Rows.Count | Should -Be 1
     }
 
+    It 'does not re-collect a type that was collected and is genuinely empty' {
+        Mock New-CIPPDbRequest { @() }
+        Mock Get-CIPPDbItem { [PSCustomObject]@{ RowKey = 'ProbeType-Count'; DataCount = 0 } }
+        Mock Set-CIPPDBCacheProbeType {}
+        @(Get-CIPPBaselineCacheRows -TenantFilter $script:Tenant -Type 'ProbeType').Count | Should -Be 0
+        Should -Invoke Set-CIPPDBCacheProbeType -Times 0
+    }
+
     It 'passes collector arguments through, so an umbrella collector is not run at full fan-out' {
         Mock New-CIPPDbRequest { @() }
         Mock Set-CIPPDBCacheProbeType {}
@@ -231,9 +376,9 @@ Describe 'Empty-but-collected caches' {
     # at No Data forever on a tenant that legitimately has nothing - the same permanent-No-Data
     # failure as the missing second cache, just triggered by an empty one.
     BeforeAll {
-        . (Join-Path $Baselines 'Test-CIPPBaselineCacheCollected.ps1')
-        . (Join-Path $Baselines 'Get-CIPPBaselineTeamsDisableResourceAccountsState.ps1')
-        . (Join-Path $Baselines 'Get-CIPPBaselineStaleEntraDevicesState.ps1')
+        . (Join-Path $Baselines 'Helpers/Test-CIPPBaselineCacheCollected.ps1')
+        . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineTeamsDisableResourceAccountsState.ps1')
+        . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineStaleEntraDevicesState.ps1')
         function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) }
     }
     BeforeEach { Mock New-CIPPDbRequest { @() } }
@@ -271,8 +416,8 @@ Describe 'Get-CIPPBaselineQuarantineRequestAlertState' {
     # address is ON the notify list. Recipients an operator added by hand are left alone.
     # An exact array compare would strip them, which is a behaviour change this must not make.
     BeforeAll {
-        . (Join-Path $Baselines 'Test-CIPPBaselineCacheCollected.ps1')
-        . (Join-Path $Baselines 'Get-CIPPBaselineQuarantineRequestAlertState.ps1')
+        . (Join-Path $Baselines 'Helpers/Test-CIPPBaselineCacheCollected.ps1')
+        . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineQuarantineRequestAlertState.ps1')
         function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) }
         $script:AlertName = 'CIPP User requested to release a quarantined message'
         $script:Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ NotifyUser = 'soc@contoso.com' } }
@@ -332,7 +477,7 @@ Describe 'Get-CIPPBaselineSafeAttachmentPolicyState' {
     # tenant already carries, remediation creates a SECOND policy instead of updating the one
     # that exists, and both then fight over the same rule.
     BeforeAll {
-        . (Join-Path $Baselines 'Get-CIPPBaselineSafeAttachmentPolicyState.ps1')
+        . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineSafeAttachmentPolicyState.ps1')
         $script:Domains = @([PSCustomObject]@{ Name = 'contoso.com' }, [PSCustomObject]@{ Name = 'contoso.mail.onmicrosoft.com' })
         function New-Item2 { param($Name, $Policy) [PSCustomObject]@{ Name = $Name; SafeAttachmentPolicy = $Policy; Priority = 0; RecipientDomainIs = @('contoso.com', 'contoso.mail.onmicrosoft.com') } }
         $script:Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{
@@ -384,5 +529,119 @@ Describe 'Get-CIPPBaselineSafeAttachmentPolicyState' {
     It 'does not grade RedirectAddress when none is configured' {
         $Prepared = Get-CIPPBaselineSafeAttachmentPolicyState -Item $script:Item -TenantFilter $script:Tenant
         $Prepared.Expected.PSObject.Properties.Name | Should -Not -Contain 'redirectAddress'
+    }
+}
+
+Describe 'Get-CIPPBaselineAddDMARCToMOERAState' {
+    # The MoeraDmarc cache holds one row per domain; a declarative read only graded the first.
+    BeforeAll {
+        . (Join-Path $Baselines 'Helpers/Test-CIPPBaselineCacheCollected.ps1')
+        . (Join-Path $Baselines 'PrepareHooks/Get-CIPPBaselineAddDMARCToMOERAState.ps1')
+        function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) }
+        $script:Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ RecordValue = 'v=DMARC1; p=reject;' } }
+    }
+    BeforeEach { Mock Get-CIPPDbItem { [PSCustomObject]@{ RowKey = 'MoeraDmarc-Count'; DataCount = 1 } } }
+
+    It 'names only the non-compliant domain, including one that is not first' {
+        Mock New-CIPPDbRequest {
+            @(
+                @{ domain = 'a.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1; p=reject;' }
+                @{ domain = 'b.onmicrosoft.com'; hasDmarc = $false; record = $null }
+                @{ domain = 'c.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1; p=none;' }
+            ) | ConvertTo-Cached
+        }
+        $Prepared = Get-CIPPBaselineAddDMARCToMOERAState -Item $script:Item -TenantFilter $script:Tenant
+        $Prepared.Current.domainsWithoutDmarc | Should -Be @('b.onmicrosoft.com', 'c.onmicrosoft.com')
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+    }
+
+    It 'is compliant when every domain matches' {
+        Mock New-CIPPDbRequest {
+            @(
+                @{ domain = 'a.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1; p=reject;' }
+                @{ domain = 'b.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1; p=reject;' }
+            ) | ConvertTo-Cached
+        }
+        $Prepared = Get-CIPPBaselineAddDMARCToMOERAState -Item $script:Item -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'ignores spacing and the trailing semicolon in the record' {
+        Mock New-CIPPDbRequest {
+            @(
+                @{ domain = 'a.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1; p=reject' }
+                @{ domain = 'b.onmicrosoft.com'; hasDmarc = $true; record = 'v=DMARC1;p=reject;' }
+            ) | ConvertTo-Cached
+        }
+        $Prepared = Get-CIPPBaselineAddDMARCToMOERAState -Item $script:Item -TenantFilter $script:Tenant
+        $Prepared.Current.domainsWithoutDmarc | Should -BeNullOrEmpty
+    }
+
+    It 'reports a null Current when the cache was never collected' {
+        Mock New-CIPPDbRequest { @() }
+        Mock Get-CIPPDbItem { $null }
+        (Get-CIPPBaselineAddDMARCToMOERAState -Item $script:Item -TenantFilter $script:Tenant).Current | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-CIPPBaselineAutopilotStatusPageState' {
+    BeforeAll {
+        # What Intune hands back after a PATCH with device use NOT blocked: the reset/use
+        # flags are silently dropped to false whatever was sent.
+        $script:Esp = @{
+            id                                      = 'x_DefaultWindows10EnrollmentCompletionPageConfiguration'
+            deviceEnrollmentConfigurationType       = 'windows10EnrollmentCompletionPageConfiguration'
+            priority                                = 0
+            installProgressTimeoutInMinutes         = 60
+            customErrorMessage                      = ''
+            showInstallationProgress                = $true
+            allowLogCollectionOnInstallFailure      = $true
+            trackInstallProgressForAutopilotOnly    = $true
+            disableUserStatusTrackingAfterFirstUser = $true
+            blockDeviceSetupRetryByUser             = $true
+            installQualityUpdates                   = $false
+            allowDeviceResetOnInstallFailure        = $false
+            allowDeviceUseOnInstallFailure          = $false
+        } | ConvertTo-Cached
+        function New-EspItem { param([bool]$BlockDevice) [PSCustomObject]@{ Variables = [PSCustomObject]@{ TimeOutInMinutes = 60; ErrorMessage = ''; ShowProgress = $true; EnableLog = $true; OBEEOnly = $true; BlockDevice = $BlockDevice; InstallWindowsUpdates = $false; AllowReset = $true; AllowFail = $true } } }
+    }
+    BeforeEach { Mock New-CIPPDbRequest { @($script:Esp) } }
+
+    It 'does not expect the on-failure flags Intune refuses to store when device use is not blocked' {
+        $State = Get-CIPPBaselineAutopilotStatusPageState -Item (New-EspItem -BlockDevice $false) -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $State.Expected -Current $State.Current).Count | Should -Be 0
+    }
+
+    It 'still grades the on-failure flags when device use is blocked' {
+        $Blocked = $script:Esp | ConvertTo-Cached
+        $Blocked.blockDeviceSetupRetryByUser = $false
+        Mock New-CIPPDbRequest { @($Blocked) }
+        $State = Get-CIPPBaselineAutopilotStatusPageState -Item (New-EspItem -BlockDevice $true) -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $State.Expected -Current $State.Current).Count | Should -Be 2
+    }
+
+    It 'grades the Intune OOBE-only toggle (disableUserStatusTrackingAfterFirstUser) against the OOBE switch' {
+        # The reported state: trackInstallProgressForAutopilotOnly true, Intune still showing No.
+        $IntuneNo = $script:Esp | ConvertTo-Cached
+        $IntuneNo.disableUserStatusTrackingAfterFirstUser = $false
+        Mock New-CIPPDbRequest { @($IntuneNo) }
+        $State = Get-CIPPBaselineAutopilotStatusPageState -Item (New-EspItem -BlockDevice $false) -TenantFilter $script:Tenant
+        $State.Expected.disableUserStatusTrackingAfterFirstUser | Should -BeTrue
+        $Diff = Get-Verdict -Expected $State.Expected -Current $State.Current
+        $Diff.Count | Should -Be 1
+        $Diff[0].Property | Should -Be 'disableUserStatusTrackingAfterFirstUser'
+    }
+
+    It 'expects the OOBE-only toggle off when the OOBE switch is off' {
+        $Item = New-EspItem -BlockDevice $false
+        $Item.Variables.OBEEOnly = $false
+        $State = Get-CIPPBaselineAutopilotStatusPageState -Item $Item -TenantFilter $script:Tenant
+        $State.Expected.disableUserStatusTrackingAfterFirstUser | Should -BeFalse
+        $State.Expected.trackInstallProgressForAutopilotOnly | Should -BeFalse
+    }
+
+    It 'the remediate body writes the OOBE-only toggle from the same switch' {
+        $Definition = Get-Content -Raw (Join-Path $PSScriptRoot '../../Config/BaselineStandards/Intune Standards/AutopilotStatusPage.json') | ConvertFrom-Json
+        $Definition.remediate.body.disableUserStatusTrackingAfterFirstUser | Should -Be '%OBEEOnly%'
     }
 }

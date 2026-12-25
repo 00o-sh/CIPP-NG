@@ -2,7 +2,14 @@
   "name": "RestrictThirdPartyStorageServices",
   "label": "Restrict third-party storage services in Microsoft 365 on the web",
   "cat": "Global Standards",
-  "tag": [],
+  "tag": [
+    "CIS M365 7.0.0 (1.3.7)",
+    "CMMC (AC.L1-b.1.iii)",
+    "CMMC (AC.L2-3.1.20)",
+    "NIST SP 800-171 (3.1.20)",
+    "ASD Blueprint (microsoft-365/settings/org-settings/services)",
+    "ASD Blueprint (design/shared-services/microsoft-365/services-and-addins)"
+  ],
   "impact": "Medium Impact",
   "helpText": "Restricts third-party storage services in Microsoft 365 on the web by managing the Microsoft 365 on the web service principal. This disables integrations with services like Dropbox, Google Drive, and Box.",
   "executiveText": "Prevents employees from using external cloud storage services within Microsoft 365, keeping company data inside controlled corporate systems.",
@@ -10,10 +17,16 @@
   "impactColour": "warning",
   "addedDate": "2026-08-16",
   "powershellEquivalent": "New-MgServicePrincipal and Update-MgServicePrincipal",
-  "recommendedBy": [],
+  "appliesToTest": [
+    "CIS_1_3_7"
+  ],
+  "recommendedBy": [
+    "CIS"
+  ],
   "requiredCapabilities": [
     "SHAREPOINTWAC",
     "SHAREPOINTSTANDARD",
+    "SHAREPOINTDESKLESS",
     "SHAREPOINTENTERPRISE",
     "SHAREPOINTENTERPRISE_EDU",
     "SHAREPOINTENTERPRISE_GOV",

@@ -6,7 +6,11 @@ description: View & Edit Contacts in your M365 tenants
 
 This page lists the Exchange Online mail contacts in the selected tenant. Mail contacts are external recipients that appear in the Global Address List but have no mailbox in the tenant, so they are the usual way of publishing a supplier, a helpdesk address, or a shared inbox belonging to another organisation. Contacts can be created one at a time or pushed out in bulk from a saved template.
 
+The **Templates** tab at the top of the page opens [README.md](../contacts-template/README.md "mention").
+
 ## Action Buttons
+
+**Add Contact** and **Bulk Add Contacts** are only shown when a single tenant is selected. **Deploy Contact Template** is always available.
 
 <details>
 
@@ -33,6 +37,18 @@ Opens a drawer that creates a mail contact in the currently selected tenant. Onl
 | Mail Tip                      | A short message Outlook shows to anyone composing mail to this contact, for example a note that the address is monitored only during office hours. |
 
 **Create Contact** submits the form. Once a contact has been created the button changes to **Create Another** and the form clears, so several contacts can be added in one sitting.
+
+</details>
+
+<details>
+
+<summary>Bulk Add Contacts</summary>
+
+Creates several mail contacts at once in the currently selected tenant, from a CSV file or from rows entered by hand.
+
+**Download Example CSV** gives a file with the header row and two sample contacts showing what each column expects, one with `hidefromGAL` set to `false` and one set to `true`. The columns are the same fields as Add Contact, with `displayName` and `email` required. Replace the sample rows with your own before uploading, or delete them from the preview. **Add Contact Manually** opens a dialog with the same fields for adding one row at a time.
+
+Every row appears in the **Contact Preview** table, where it can be checked and removed before submitting. Rows missing a display name or a valid email address are flagged above the table and block **Create Contacts** until they are fixed or removed. **Create Contacts** sends the rows one at a time and the results panel reports each contact separately. A row whose email address already exists in the tenant is rejected by Exchange and shown as an error, and the other rows still go through.
 
 </details>
 

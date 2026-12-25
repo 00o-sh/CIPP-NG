@@ -1,12 +1,11 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
-import { Button } from "@mui/material";
-import Link from "next/link";
-import { RocketLaunch } from "@mui/icons-material";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "../list-connectors/tabOptions.json";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { TrashIcon } from "@heroicons/react/24/outline";
-import { GitHub } from "@mui/icons-material";
 import ConnectorTemplateDetails from "../../../../components/CippComponents/ConnectorTemplateDetails";
 import { CippAddConnectorDrawer } from "../../../../components/CippComponents/CippAddConnectorDrawer";
+import { CippConnectorDrawer } from "../../../../components/CippComponents/CippConnectorDrawer";
 import { ApiGetCall } from "../../../../api/ApiCall";
 
 const Page = () => {
@@ -20,10 +19,25 @@ const Page = () => {
   });
   const actions = [
     {
+      label: "Edit Template",
+      icon: <CippIcons.Edit />,
+      multiPost: false,
+      hideBulk: true,
+      customComponent: (row, { drawerVisible, setDrawerVisible }) => (
+        <CippConnectorDrawer
+          rowAction
+          templateMode
+          template={row}
+          drawerVisible={drawerVisible}
+          setDrawerVisible={setDrawerVisible}
+        />
+      ),
+    },
+    {
       label: "Save to GitHub",
       type: "POST",
       url: "/api/ExecCommunityRepo",
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: "UploadTemplate",
         GUID: "GUID",
@@ -71,7 +85,7 @@ const Page = () => {
         ID: "GUID",
       },
       confirmText: "Do you want to delete the template?",
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       color: "danger",
     },
   ];
@@ -91,14 +105,26 @@ const Page = () => {
       actions={actions}
       offCanvas={offCanvas}
       simpleColumns={simpleColumns}
-      titleButton={{
-        label: "Add Template",
-        href: "/email/connectors/add-connector-templates",
-      }}
-      cardButton={<CippAddConnectorDrawer requiredPermissions={cardButtonPermissions} />}
+      cardButton={
+        <>
+          <CippConnectorDrawer
+            templateMode
+            buttonText="Add Template"
+            requiredPermissions={cardButtonPermissions}
+          />
+          <CippAddConnectorDrawer
+            buttonText="Deploy Template"
+            requiredPermissions={cardButtonPermissions}
+          />
+        </>
+      }
     />
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout usesTenant={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+);
 export default Page;

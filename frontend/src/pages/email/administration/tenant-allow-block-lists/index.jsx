@@ -1,7 +1,10 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { Delete } from '@mui/icons-material'
 import { CippAddTenantAllowBlockListDrawer } from '../../../../components/CippComponents/CippAddTenantAllowBlockListDrawer.jsx'
+import { CippTenantAllowBlockListDeployDrawer } from '../../../../components/CippComponents/CippTenantAllowBlockListDeployDrawer.jsx'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 import { Stack } from '@mui/system'
 
@@ -19,6 +22,7 @@ const Page = () => {
     // remove reads as the action having failed.
     defaultCached: false,
     allowAllTenantSync: true,
+    serverPagination: true,
   })
 
   const actions = [
@@ -33,7 +37,7 @@ const Page = () => {
       // Every row carries Tenant, which CippApiDialog uses as the tenantFilter in AllTenants mode.
       confirmText: 'Are you sure you want to delete this entry?',
       color: 'danger',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
     },
   ]
 
@@ -55,6 +59,8 @@ const Page = () => {
       <CippTablePage
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={actions}
         simpleColumns={simpleColumns}
@@ -63,6 +69,7 @@ const Page = () => {
             alignItems: "center"
           }}>
             <CippAddTenantAllowBlockListDrawer requiredPermissions={cardButtonPermissions} />
+            <CippTenantAllowBlockListDeployDrawer requiredPermissions={cardButtonPermissions} />
           </Stack>
         }
         dataSourceControls={reportDB.controls}
@@ -72,6 +79,10 @@ const Page = () => {
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
 
 export default Page

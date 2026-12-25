@@ -1,22 +1,11 @@
-import { EyeIcon } from '@heroicons/react/24/outline'
-import {
-  Sync,
-  RestartAlt,
-  LocationOn,
-  Password,
-  PasswordOutlined,
-  Key,
-  Memory,
-  Edit,
-  Security,
-  FindInPage,
-  Shield,
-  AutoMode,
-  Recycling,
-  ManageAccounts,
-  GroupAdd,
-  RemoveModerator,
-} from '@mui/icons-material'
+
+import { CippIcons } from '../../utils/icon-registry'
+import { useSettings } from '../../hooks/use-settings'
+import { CippIntuneSyncDrawer } from './CippIntuneSyncDrawer'
+import { isMultiTenant, tenantScope } from '../../utils/tenant-selection'
+
+// The portal URL needs one tenant, so a multi-tenant view takes it from the row
+const portalTenant = (tenantFilter) => (isMultiTenant(tenantFilter) ? '[Tenant]' : tenantFilter)
 
 // Shared between the MEM devices list page and the View Device detail page.
 // Link-type actions (View Device / View in Intune) render on the list page but are
@@ -28,15 +17,15 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     link: `/endpoint/MEM/devices/device?deviceId=[id]`,
     pinned: true,
     color: 'info',
-    icon: <EyeIcon />,
+    icon: <CippIcons.EyeIcon />,
     multiPost: false,
   },
   {
     label: 'View in Intune',
-    link: `https://intune.microsoft.com/${tenantFilter}/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/[id]`,
+    link: `https://intune.microsoft.com/${portalTenant(tenantFilter)}/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/[id]`,
     pinned: true,
     color: 'info',
-    icon: <EyeIcon />,
+    icon: <CippIcons.Launch />,
     target: '_blank',
     multiPost: false,
     external: true,
@@ -44,7 +33,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Change Primary User',
     type: 'POST',
-    icon: <ManageAccounts />,
+    icon: <CippIcons.ManageAccounts />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -79,9 +68,21 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Select the User to set as the primary user for [deviceName]',
   },
   {
+    label: 'Remove Primary User',
+    type: 'POST',
+    icon: <CippIcons.PersonRemove />,
+    url: '/api/ExecDeviceAction',
+    data: {
+      GUID: 'id',
+      Action: '!removePrimaryUser',
+    },
+    hideCondition: (row) => !row.userPrincipalName,
+    confirmText: 'Are you sure you want to remove [userPrincipalName] as the primary user of [deviceName]?',
+  },
+  {
     label: 'Add to Group',
     type: 'POST',
-    icon: <GroupAdd />,
+    icon: <CippIcons.GroupAdd />,
     url: '/api/EditGroup',
     customDataformatter: (row, action, formData) => {
       // Build the device list from selected devices - the backend resolves the Entra
@@ -101,7 +102,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
 
       return selectedGroups.map((group) => ({
         AddDevice: addDevice,
-        tenantFilter: tenantFilter,
+        ...tenantScope(tenantFilter),
         groupId: group,
       }))
     },
@@ -136,7 +137,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Rename Device',
     type: 'POST',
-    icon: <Edit />,
+    icon: <CippIcons.Edit />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -154,19 +155,28 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   },
   {
     label: 'Sync Device',
+    // The row menu opens the sync status drawer; the bulk Actions menu posts this
     type: 'POST',
-    icon: <Sync />,
+    icon: <CippIcons.Sync />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
       Action: 'syncDevice',
     },
     confirmText: 'Are you sure you want to sync [deviceName]?',
+    multiPost: false,
+    customComponent: (row, { drawerVisible, setDrawerVisible }) => (
+      <CippIntuneSyncDrawer
+        row={row}
+        visible={drawerVisible}
+        onClose={() => setDrawerVisible(false)}
+      />
+    ),
   },
   {
     label: 'Reboot Device',
     type: 'POST',
-    icon: <RestartAlt />,
+    icon: <CippIcons.RestartAlt />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -177,7 +187,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Locate Device',
     type: 'POST',
-    icon: <LocationOn />,
+    icon: <CippIcons.LocationOn />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -186,9 +196,28 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Are you sure you want to locate [deviceName]?',
   },
   {
+    label: 'Remote Lock',
+    type: 'POST',
+    icon: <CippIcons.Lock />,
+    url: '/api/ExecDeviceAction',
+    data: {
+      GUID: 'id',
+      Action: 'remoteLock',
+    },
+    // macOS needs a recovery PIN this action can't set, so a mixed bulk selection must not reach a Mac
+    hideBulk: true,
+    hideCondition: (row) =>
+      !(
+        ['iOS', 'iPadOS', 'visionOS'].includes(row.operatingSystem) ||
+        (row.operatingSystem === 'Android' && row.managedDeviceOwnerType === 'company')
+      ),
+    confirmText:
+      'Are you sure you want to lock [deviceName]? The screen locks and the user has to enter their existing passcode or PIN to continue. No data is removed. If the device has no passcode set, the screen only turns off.',
+  },
+  {
     label: 'Retrieve LAPS password',
     type: 'POST',
-    icon: <Password />,
+    icon: <CippIcons.Password />,
     url: '/api/ExecGetLocalAdminPassword',
     data: {
       GUID: 'azureADDeviceId',
@@ -197,9 +226,22 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Are you sure you want to retrieve the local admin password for [deviceName]?',
   },
   {
+    label: 'Retrieve LAPS password',
+    type: 'POST',
+    icon: <CippIcons.Password />,
+    url: '/api/ExecGetLocalAdminPassword',
+    data: {
+      // macOS LAPS is keyed on the Intune managedDevice id, not azureADDeviceId.
+      GUID: 'id',
+      Platform: '!macOS',
+    },
+    hideCondition: (row) => row.operatingSystem !== 'macOS',
+    confirmText: 'Are you sure you want to retrieve the local admin password for [deviceName]?',
+  },
+  {
     label: 'Rotate Local Admin Password',
     type: 'POST',
-    icon: <PasswordOutlined />,
+    icon: <CippIcons.LockReset />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -209,9 +251,45 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Are you sure you want to rotate the password for [deviceName]?',
   },
   {
+    label: 'Run Remediation Script',
+    type: 'POST',
+    icon: <CippIcons.Healing />,
+    url: '/api/ExecDeviceAction',
+    data: {
+      GUID: 'id',
+      Action: '!initiateOnDemandProactiveRemediation',
+    },
+    fields: [
+      {
+        type: 'autoComplete',
+        name: 'scriptPolicyId',
+        label: 'Select Remediation Script',
+        multiple: false,
+        creatable: false,
+        validators: { required: 'Select a remediation script' },
+        api: {
+          url: '/api/ListGraphRequest',
+          data: {
+            Endpoint: 'deviceManagement/deviceHealthScripts',
+            $select: 'id,displayName,publisher',
+          },
+          queryKey: 'ListRemediationScriptsAutoComplete',
+          dataKey: 'Results',
+          labelField: (script) =>
+            script.publisher ? `${script.displayName} (${script.publisher})` : script.displayName,
+          valueField: 'id',
+          showRefresh: true,
+        },
+      },
+    ],
+    hideCondition: (row) => row.operatingSystem !== 'Windows',
+    confirmText:
+      'Select the remediation script to run on [deviceName]. Remediations need Windows Enterprise, Education or VDA licensing, or Intune Plan 2 / Intune Suite.',
+  },
+  {
     label: 'Retrieve BIOS Password',
     type: 'POST',
-    icon: <Memory />,
+    icon: <CippIcons.Memory />,
     url: '/api/ExecGetRecoveryKey',
     data: {
       // hardwarePasswordDetails is keyed on the Intune managedDevice id, not azureADDeviceId.
@@ -224,7 +302,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Retrieve BitLocker Keys',
     type: 'POST',
-    icon: <Key />,
+    icon: <CippIcons.Key />,
     url: '/api/ExecGetRecoveryKey',
     data: {
       GUID: 'azureADDeviceId',
@@ -234,9 +312,22 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Are you sure you want to retrieve the BitLocker keys for [deviceName]?',
   },
   {
+    label: 'Rotate BitLocker Keys',
+    type: 'POST',
+    icon: <CippIcons.LockReset />,
+    url: '/api/ExecDeviceAction',
+    data: {
+      GUID: 'id',
+      Action: 'rotateBitLockerKeys',
+    },
+    hideCondition: (row) => row.operatingSystem !== 'Windows',
+    confirmText:
+      'Are you sure you want to rotate the BitLocker recovery key for [deviceName]? The device creates a new recovery key and saves it to Entra ID, and the current key stops working. The device needs a BitLocker policy with client-driven recovery password rotation enabled.',
+  },
+  {
     label: 'Retrieve FileVault Key',
     type: 'POST',
-    icon: <Security />,
+    icon: <CippIcons.VpnKey />,
     url: '/api/ExecGetRecoveryKey',
     data: {
       GUID: 'id',
@@ -246,9 +337,23 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
     confirmText: 'Are you sure you want to retrieve the FileVault key for [deviceName]?',
   },
   {
+    label: 'Rotate FileVault Key',
+    type: 'POST',
+    icon: <CippIcons.LockReset />,
+    url: '/api/ExecDeviceAction',
+    data: {
+      GUID: 'id',
+      Action: 'rotateFileVaultKey',
+    },
+    hideCondition: (row) =>
+      row.operatingSystem !== 'macOS' || row.managedDeviceOwnerType !== 'company',
+    confirmText:
+      'Are you sure you want to rotate the FileVault recovery key for [deviceName]? The Mac creates a new personal recovery key and saves it to Intune, and the current key stops working. The Mac must be encrypted by an Intune FileVault policy with its key saved to Intune.',
+  },
+  {
     label: 'Reset Passcode',
     type: 'POST',
-    icon: <PasswordOutlined />,
+    icon: <CippIcons.PhonelinkLock />,
     url: '/api/ExecDevicePasscodeAction',
     data: {
       GUID: 'id',
@@ -261,7 +366,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Remove Passcode',
     type: 'POST',
-    icon: <Password />,
+    icon: <CippIcons.LockOpen />,
     url: '/api/ExecDevicePasscodeAction',
     data: {
       GUID: 'id',
@@ -274,7 +379,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Windows Defender Full Scan',
     type: 'POST',
-    icon: <Security />,
+    icon: <CippIcons.Security />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -286,7 +391,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Windows Defender Quick Scan',
     type: 'POST',
-    icon: <FindInPage />,
+    icon: <CippIcons.FindInPage />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -298,7 +403,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Update Windows Defender',
     type: 'POST',
-    icon: <Shield />,
+    icon: <CippIcons.Shield />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -310,7 +415,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Offboard from Defender for Endpoint',
     type: 'POST',
-    icon: <RemoveModerator />,
+    icon: <CippIcons.RemoveModerator />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'azureADDeviceId',
@@ -324,7 +429,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   // {
   //   label: 'Generate logs and ship to MEM',
   //   type: 'POST',
-  //   icon: <Archive />,
+  //   icon: <CippIcons.Archive />,
   //   url: '/api/ExecDeviceAction',
   //   data: {
   //     GUID: 'id',
@@ -337,7 +442,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Fresh Start',
     type: 'POST',
-    icon: <RestartAlt />,
+    icon: <CippIcons.CleaningServices />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -361,7 +466,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Wipe Device',
     type: 'POST',
-    icon: <RestartAlt />,
+    icon: <CippIcons.PhonelinkErase />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -405,7 +510,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Wipe Device',
     type: 'POST',
-    icon: <RestartAlt />,
+    icon: <CippIcons.PhonelinkErase />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -425,7 +530,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Autopilot Reset',
     type: 'POST',
-    icon: <AutoMode />,
+    icon: <CippIcons.AutoMode />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -438,9 +543,9 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
       'Are you sure you want to Autopilot Reset [deviceName]? This wipes the device and keeps enrollment data, removes all user data on the device, and the device will re-provision through Windows Autopilot.',
   },
   {
-    label: 'Delete device',
+    label: 'Delete Device',
     type: 'POST',
-    icon: <Recycling />,
+    icon: <CippIcons.Delete />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -451,7 +556,7 @@ export const getIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Retire device',
     type: 'POST',
-    icon: <Recycling />,
+    icon: <CippIcons.Recycling />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -469,15 +574,15 @@ export const getBecIntuneDeviceActions = ({ tenantFilter } = {}) => [
     link: `/endpoint/MEM/devices/device?deviceId=[id]&tenantFilter=${tenantFilter}`,
     pinned: true,
     color: 'info',
-    icon: <EyeIcon />,
+    icon: <CippIcons.EyeIcon />,
     multiPost: false,
   },
   {
     label: 'View in Intune',
-    link: `https://intune.microsoft.com/${tenantFilter}/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/[id]`,
+    link: `https://intune.microsoft.com/${portalTenant(tenantFilter)}/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/[id]`,
     pinned: true,
     color: 'info',
-    icon: <EyeIcon />,
+    icon: <CippIcons.Launch />,
     target: '_blank',
     multiPost: false,
     external: true,
@@ -485,7 +590,7 @@ export const getBecIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Retire device',
     type: 'POST',
-    icon: <Recycling />,
+    icon: <CippIcons.Recycling />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -496,7 +601,7 @@ export const getBecIntuneDeviceActions = ({ tenantFilter } = {}) => [
   {
     label: 'Wipe device (remove enrollment)',
     type: 'POST',
-    icon: <RestartAlt />,
+    icon: <CippIcons.PhonelinkErase />,
     url: '/api/ExecDeviceAction',
     data: {
       GUID: 'id',
@@ -508,3 +613,9 @@ export const getBecIntuneDeviceActions = ({ tenantFilter } = {}) => [
       'Are you sure you want to factory-wipe [deviceName]? This removes all data and Intune enrollment. This cannot be undone.',
   },
 ]
+
+export const actionSearch = {
+  page: '/endpoint/MEM/devices/device',
+  idParam: 'deviceId',
+  useActions: () => getIntuneDeviceActions({ tenantFilter: useSettings().currentTenant }),
+}

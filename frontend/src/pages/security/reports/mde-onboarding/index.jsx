@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
 import { useSettings } from "../../../../hooks/use-settings";
 import {
@@ -13,7 +14,6 @@ import {
   Button,
   SvgIcon,
 } from "@mui/material";
-import { Sync, OpenInNew } from "@mui/icons-material";
 import { Grid } from "@mui/system";
 import { ApiGetCall } from "../../../../api/ApiCall";
 import { CippHead } from "../../../../components/CippComponents/CippHead";
@@ -24,6 +24,7 @@ import { CippPropertyListCard } from "../../../../components/CippCards/CippPrope
 import { getCippFormatting } from "../../../../utils/get-cipp-formatting";
 import { useState } from "react";
 import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
+import { isMultiTenant, tenantScope } from "../../../../utils/tenant-selection";
 
 const statusColors = {
   enabled: "success",
@@ -59,7 +60,7 @@ const SingleTenantView = ({ tenant }) => {
   const { data, isFetching } = ApiGetCall({
     url: "/api/ListMDEOnboarding",
     queryKey: `MDEOnboarding-${tenant}`,
-    data: { tenantFilter: tenant, UseReportDB: true },
+    data: { ...tenantScope(tenant), UseReportDB: true },
     waiting: true,
   });
 
@@ -208,7 +209,7 @@ const SingleTenantView = ({ tenant }) => {
                   <Button
                     startIcon={
                       <SvgIcon fontSize="small">
-                        <Sync />
+                        <CippIcons.Sync />
                       </SvgIcon>
                     }
                     size="small"
@@ -257,7 +258,7 @@ const SingleTenantView = ({ tenant }) => {
                   {tenantId && status !== "enabled" && status !== "available" && (
                     <Button
                       variant="contained"
-                      startIcon={<OpenInNew />}
+                      startIcon={<CippIcons.Launch />}
                       href={`https://security.microsoft.com/securitysettings/endpoints/onboarding?tid=${tenantId}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -326,7 +327,7 @@ const SingleTenantView = ({ tenant }) => {
 
 const Page = () => {
   const currentTenant = useSettings().currentTenant;
-  const isAllTenants = currentTenant === "AllTenants";
+  const isAllTenants = isMultiTenant(currentTenant);
 
   const reportDB = useCippReportDB({
     apiUrl: "/api/ListMDEOnboarding",
@@ -335,6 +336,7 @@ const Page = () => {
     syncTitle: "Sync MDE Onboarding Status",
     allowToggle: false,
     defaultCached: true,
+    serverPagination: true,
   });
 
   if (!isAllTenants) {
@@ -347,6 +349,7 @@ const Page = () => {
         title="MDE Onboarding Status"
         apiUrl={reportDB.resolvedApiUrl}
         apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         simpleColumns={[
           "Tenant",
@@ -370,6 +373,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

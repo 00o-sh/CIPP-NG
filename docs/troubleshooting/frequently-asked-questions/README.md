@@ -33,7 +33,7 @@ Use a superadmin admin account browse to CIPP -> Advanced -> Container Managemen
 
 <summary>Is hosted CIPP faster?</summary>
 
-Yes. Hosted CIPP is maintained by an expert team of Azure Administrators and runs using different infrastructure than self-hosted CIPP. Hosted CIPP is about 100% faster than self-hosted thanks to ongoing maintenance and better specifications used thanks to scale.
+Yes. Hosted CIPP is maintained by an expert team of Azure Administrators. Hosted CIPP is about 100% faster than self-hosted thanks to ongoing maintenance and better specifications used thanks to scale.
 
 </details>
 
@@ -43,19 +43,19 @@ Yes. Hosted CIPP is maintained by an expert team of Azure Administrators and run
 
 Assuming you're running on the click-to-deploy configuration and average usage patterns CIPP has a cost of about €25 a month. You can check the costs, and estimated costs, for the resource group on the Azure Portal.
 
-Hosted CIPP is €99,- and comes with unlimited support, weekly live training sessions, and more benefits.
+Hosted CIPP is €99/month and comes with unlimited support, weekly live training sessions, and more benefits.
 
 </details>
 
 <details>
 
-<summary>Why is my GitHub Sponsors charge annual when I expected it monthly?</summary>
+<summary>How is hosted CIPP billed?</summary>
 
-GitHub Sponsors has no billing cycle of its own. A sponsorship takes the billing date, payment method and receipt already set on the GitHub account that started it, so the frequency follows that account's existing plan rather than anything chosen during sponsorship.
+Hosted CIPP subscriptions are €99/month. New subscriptions use the secure checkout linked in the setup guide, while existing GitHub Sponsors subscribers can continue using that billing path until October 1, 2026.
 
-If the GitHub account is on annual billing, the sponsorship is billed annually on the same renewal date and lands on the same receipt as the account's other GitHub charges. If the account is on monthly billing, the sponsorship is billed monthly.
+If you subscribed through Stripe, your billing details and receipt information are provided during checkout and in your confirmation email. If you are still on GitHub Sponsors before October 1, 2026, billing continues through your GitHub account.
 
-Review your account's billing date and payment method at [github.com/settings/billing](https://github.com/settings/billing). Changing the account's billing frequency changes how the sponsorship is billed from the next renewal onwards. See [sponsor-quick-start.md](../../setup/resources/sponsor-quick-start.md "mention") for the rest of the sponsorship process.
+If you need help with billing after subscribing, contact [helpdesk@cyberdrain.com](mailto:helpdesk@cyberdrain.com). See [sponsor-quick-start.md](../../setup/resources/sponsor-quick-start.md "mention") for the rest of the setup process.
 
 </details>
 
@@ -116,16 +116,7 @@ Performance issues in CIPP are not expected. If your performance appears impacte
 
 <summary>Can I add Conditional Access to my CIPP App?</summary>
 
-To add Conditional Access to CIPP, follow the below steps:
-
-1. Go to your [Conditional Access Policies](https://portal.azure.com/#blade/Microsoft_AAD_IAM/ConditionalAccessBlade/Policies)
-2. Select which users to apply the policy to, default suggestion is _"All Users"_
-3. Select **CIPP-SSO** as the included app under "Cloud Apps or actions"
-4. Configure any condition you want. For example, Trusted Locations, specific IPs, specific platforms.
-5. At Access Controls you must enable _Grant, with MFA access_.
-6. Select **Save**
-
-Your app is now protected with Conditional Access.
+Yes. Create a policy that targets the **CIPP-SSO** enterprise app, which is what your technicians sign in through. The settings are in [#your-cipp-sign-in-policy](../../setup/installation/conditionalaccess.md#your-cipp-sign-in-policy "mention").
 
 </details>
 
@@ -172,17 +163,17 @@ Check the [#multi-factor-authentication-troubleshooting](../troubleshooting.md#m
 <summary>What if I get errors during management my tenants in CIPP?</summary>
 
 1. **Perform a CPV Permissions Refresh:**
-   1. Navigate to Settings -> CIPP -> Application Settings
+   1. Navigate to CIPP -> Settings -> Application Settings
    2. Click on the Tenants tab.
-   3. Click the blue refresh button in the "Actions" column for the relevant tenant.
+   3. Open the three-dot actions menu on the tenant's row and select **Refresh CPV Permissions**.
 2. **Perform Permissions Check:**
-   1. Navigate to Settings -> CIPP -> Application Settings
+   1. Navigate to CIPP -> Settings -> Application Settings
    2. Select "Perform Permissions Check"
 3. **Conduct GDAP Check**
-   1. Navigate to CIPP -> Application Settings -> GDAP Check.
+   1. Navigate to CIPP -> Settings -> Application Settings -> GDAP Check.
    2. After the Permissions Check, perform the GDAP check
 4. **Perform an Access Check:**
-   1. Navigate to CIPP -> Application Settings -> Access Check.
+   1. Navigate to CIPP -> Settings -> Application Settings -> Access Check.
    2. Select the relevant tenant and click "Run access check".
 
 Complete all checks for effective troubleshooting. If you still have issues or for detailed instructions, refer to the[refreshing-a-specific-tenants-permissions-via-cpv-api.md](../troubleshooting-instructions/refreshing-a-specific-tenants-permissions-via-cpv-api.md "mention") page, the [troubleshooting-instructions](../troubleshooting-instructions/ "mention") page, and the relevant sections on our [troubleshooting.md](../troubleshooting.md "mention") page.
@@ -211,7 +202,7 @@ This error occurs because the user who authorised the CSP or Graph API connectio
 
 **To resolve this, execute the Setup Wizard with Option 4:**
 
-* Go to CIPP → Application Settings → [sam-setup-wizard.md](../../user-documentation/cipp/sam-setup-wizard.md "mention").
+* Go to CIPP → Settings → [sam-setup-wizard.md](../../user-documentation/cipp/sam-setup-wizard.md "mention").
 * Select "Refresh Tokens for existing application registration"
 
 Occasionally this can happen if there is not a new application secret available to CIPP and the existing one is expired/revoked. In that case, you will first need to:
@@ -231,7 +222,7 @@ Occasionally this can happen if there is not a new application secret available 
 <summary>How do I resolve issues with the wrong CIPP-SAM user / Service Account?</summary>
 
 1. **Perform a Permissions Check:**
-   * Go to CIPP -> Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention")
+   * Go to CIPP -> Settings -> Application Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention")
    * A Permissions Check will automatically run on page load
 2. Confirm the UserPrincipalName matches the expected service account.
 3. If not, go to the [sam-setup-wizard.md](../../user-documentation/cipp/sam-setup-wizard.md "mention") and select the option to "Refresh Tokens for existing application registration.
@@ -259,7 +250,7 @@ If there are issues with the GDAP relationship, follow these steps:
    * If roles are not mapped, create the mapping by clicking the + icon.
    * Assign these groups to the CIPP service account.
 4. **Identify the CIPP Service Account:**
-   * Go to CIPP -> Application Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention") -> [#permissions-check](../../user-documentation/cipp/settings/permissions.md#permissions-check "mention").
+   * Go to CIPP -> Settings -> Application Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention") -> [#permissions-check](../../user-documentation/cipp/settings/permissions.md#permissions-check "mention").
    * Review the results for the UserPrincipalName to identify the CIPP service account.
 
 </details>
@@ -276,7 +267,7 @@ See the instructions to switch the tenant mode [here](../../setup/installation/o
 
 <summary>Does CIPP require a specific licence?</summary>
 
-No, CIPP can work with any M365 licence in your partner tenant. For specific features CIPP will of course only function if the tenant is licensed correctly, e.g. to manage Intune, the tenant must have Intune Licensing.
+No, CIPP can work with any M365 licence in your partner tenant. For specific features CIPP will of course only function if the tenant is licensed correctly, for example to manage Intune, the tenant must have Intune Licensing.
 
 </details>
 
@@ -337,7 +328,7 @@ You can use our management portal to add or change a domain name. Follow these s
 To find the correct AppID for CIPP:
 
 1. **Run a Permissions Check:**
-   * Go to CIPP -> Application Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention") -> [#permissions-check](../../user-documentation/cipp/settings/permissions.md#permissions-check "mention").
+   * Go to CIPP -> Settings -> Application Settings -> [permissions.md](../../user-documentation/cipp/settings/permissions.md "mention") -> [#permissions-check](../../user-documentation/cipp/settings/permissions.md#permissions-check "mention").
 2. **Locate the Correct AppID:**
    * There will be a direct link to the application registration CIPP currently uses.
    * You can safely delete the other AppIDs.
@@ -380,9 +371,9 @@ This is one of the most common points of confusion for newly onboarded partners,
 It's important to understand that there are **two different identities** at play in CIPP:
 
 * **The CIPP service account (CIPP-SAM).** This is what CIPP itself uses to read and manage tenants in the background. The onboarding wizard, the 15 [recommended-roles.md](../../setup/maintaining-cipp/recommended-roles.md "mention"), CPV refreshes, and the Permissions Check all relate to _this_ account. If CIPP is displaying tenant data, this account is working.
-* **Your individual technician's account.** The **Portals Quick Access** links on the [dashboard](../../user-documentation/dashboard/ "mention") and the portal jump-ins on [tenant-select.md](../../user-documentation/shared-features/menu-bar/tenant-select.md "mention") leave CIPP entirely and open the Microsoft portal **as the signed-in technician** — not as the service account. For these to work, the technician's _own_ account must have a GDAP path into that tenant.
+* **Your individual technician's account.** The **Portals Quick Access** links on the [dashboard](../../user-documentation/dashboard/ "mention") and the portal jump-ins on [tenant-select.md](../../user-documentation/shared-features/menu-bar/tenant-select.md "mention") leave CIPP entirely and open the Microsoft portal **as the signed-in technician**, not as the service account. For these to work, the technician's _own_ account must have a GDAP path into that tenant.
 
-So if CIPP works but a technician can't use the portal links, refreshing CPV, re-running the Permissions Check, or confirming the 15 roles **will not help** — those only affect the service account.
+So if CIPP works but a technician can't use the portal links, refreshing CPV, re-running the Permissions Check, or confirming the 15 roles **will not help**: those only affect the service account.
 
 **Typical symptoms, all from the same cause:**
 
@@ -404,7 +395,7 @@ Adding a user to the M365 GDAP groups grants that user delegated access to **eve
 {% endhint %}
 
 {% hint style="info" %}
-GDAP delegated access is also bounded by the roles in each relationship. If a role (for example SharePoint Administrator) was never part of the relationship for that client, no one — service account or technician — will have that access until a new relationship containing the role is established. See [recommended-roles.md](../../setup/maintaining-cipp/recommended-roles.md "mention") and the [gdap-management](../../user-documentation/tenant/gdap-management/ "mention") section. [Microsoft GDAP Documentation](https://learn.microsoft.com/en-us/partner-center/customers/gdap-introduction)
+GDAP delegated access is also bounded by the roles in each relationship. If a role (for example SharePoint Administrator) was never part of the relationship for that client, no one, service account or technician, will have that access until a new relationship containing the role is established. See [recommended-roles.md](../../setup/maintaining-cipp/recommended-roles.md "mention") and the [gdap-management](../../user-documentation/tenant/gdap-management/ "mention") section. [Microsoft GDAP Documentation](https://learn.microsoft.com/en-us/partner-center/customers/gdap-introduction)
 {% endhint %}
 
 </details>
@@ -415,11 +406,14 @@ GDAP delegated access is also bounded by the roles in each relationship. If a ro
 
 **Q: How long does it typically take for new standards to be applied to a tenant?**
 
-**A:** It usually takes between 0 to 3 hours for new standards to be applied to a tenant. This timeframe depends on the scheduling of a cron job that automatically initiates the application of standards.
+**A:** Up to 12 hours. Baselines and classic Standards each run on a schedule twice a day, so a new or changed standard is applied on the next scheduled run.
 
-**Q: Can I apply standards immediately instead of waiting for the cron job?**
+**Q: Can I apply standards immediately instead of waiting for the next scheduled run?**
 
-**A:** Yes, you can apply standards immediately by clicking the "Run Now" buttons located in the top right corner of the interface. This action bypasses the scheduled cron job and applies the standards right away.
+**A:** Yes. Where you go depends on whether the **Baselines** flag is on in [features.md](../../user-documentation/cipp/settings/features.md "mention").
+
+* **Baselines on:** use **Run Baseline Now** on [templates.md](../../user-documentation/tenant/baselines/templates.md "mention") to run a baseline against one covered tenant or every tenant it is assigned to. To push only some standards, for example a handful of Conditional Access templates, select their rows on [alignment.md](../../user-documentation/tenant/baselines/alignment.md "mention") and use **Remediate Now**.
+* **Baselines off:** use **Run Template Now** on the [templates](../../user-documentation/tenant/standards/alignment/templates/ "mention") page.
 
 </details>
 
@@ -451,4 +445,3 @@ Auto Extend is only available for relationships without the Global Administrator
 You don't need to do anything. The personal access token was only needed for initial deployment.
 
 </details>
-

@@ -1,9 +1,11 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "../list-rules/tabOptions.json";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { TrashIcon } from "@heroicons/react/24/outline";
-import { GitHub } from "@mui/icons-material";
 import { ApiGetCall } from "../../../../api/ApiCall";
 import { CippAddTransportRuleDrawer } from "../../../../components/CippComponents/CippAddTransportRuleDrawer";
+import { CippTransportRuleDrawer } from "../../../../components/CippComponents/CippTransportRuleDrawer";
 
 const Page = () => {
   const pageTitle = "Transport Rule Templates";
@@ -16,10 +18,25 @@ const Page = () => {
   });
   const actions = [
     {
+      label: "Edit Template",
+      icon: <CippIcons.Edit />,
+      multiPost: false,
+      hideBulk: true,
+      customComponent: (row, { drawerVisible, setDrawerVisible }) => (
+        <CippTransportRuleDrawer
+          rowAction
+          templateMode
+          template={row}
+          drawerVisible={drawerVisible}
+          setDrawerVisible={setDrawerVisible}
+        />
+      ),
+    },
+    {
       label: "Save to GitHub",
       type: "POST",
       url: "/api/ExecCommunityRepo",
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: "UploadTemplate",
         GUID: "GUID",
@@ -65,7 +82,7 @@ const Page = () => {
       url: "/api/RemoveTransportRuleTemplate",
       data: { ID: "GUID" },
       confirmText: "Do you want to delete the template?",
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       color: "danger",
     },
   ];
@@ -84,10 +101,24 @@ const Page = () => {
       actions={actions}
       offCanvas={offCanvas}
       simpleColumns={simpleColumns}
-      cardButton={ <CippAddTransportRuleDrawer requiredPermissions={cardButtonPermissions} />}
+      queryKey="ListTransportRulesTemplates"
+      cardButton={
+        <>
+          <CippAddTransportRuleDrawer requiredPermissions={cardButtonPermissions} />
+          <CippTransportRuleDrawer
+            templateMode
+            buttonText="New Template"
+            requiredPermissions={cardButtonPermissions}
+          />
+        </>
+      }
     />
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout usesTenant={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+);
 export default Page;

@@ -1,5 +1,6 @@
 import React from 'react'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '../../test-utils'
 import { CippApiResults } from '../../../src/components/CippComponents/CippApiResults'
 
@@ -29,12 +30,12 @@ const emptyApiObject = {
 }
 
 describe('CippApiResults', () => {
-  it('renders nothing meaningful when apiObject has no data', () => {
+  it('renders nothing when apiObject has no data, so a wrapping Stack adds no spacing', () => {
     const { container } = renderWithProviders(
       <CippApiResults apiObject={emptyApiObject} />
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(container.firstChild).toBeInTheDocument()
+    expect(container.firstChild).toBeNull()
   })
 
   it('shows loading indicator when isFetching is true', () => {
@@ -115,6 +116,23 @@ describe('CippApiResults', () => {
     expect(screen.getByText('Third result success')).toBeInTheDocument()
   })
 
+  it('shows only the Results of each bulk response body, not its other fields', () => {
+    const apiObject = {
+      data: [
+        { Results: ['Created New User.'], User: { id: 'user-guid-1', usageLocation: 'AU' } },
+        { Results: ['Created New User.'], User: { id: 'user-guid-2', usageLocation: 'AU' } },
+      ],
+      isFetching: false,
+      isSuccess: true,
+      isError: false,
+      error: null,
+    }
+    renderWithProviders(<CippApiResults apiObject={apiObject} />)
+    expect(screen.getAllByText('Created New User.')).toHaveLength(2)
+    expect(screen.queryByText('user-guid-1')).not.toBeInTheDocument()
+    expect(screen.queryByText('AU')).not.toBeInTheDocument()
+  })
+
   it('renders results from array of objects with resultText', () => {
     const apiObject = {
       data: {
@@ -172,6 +190,32 @@ describe('CippApiResults', () => {
     expect(alert).toHaveClass('MuiAlert-colorSuccess')
     // success alerts have no Get Help button
     expect(screen.queryByText('Get Help')).not.toBeInTheDocument()
+  })
+
+  it('dismisses every result from the summary rollup close button', async () => {
+    const apiObject = {
+      data: {
+        Results: [
+          { resultText: 'User created', copyField: 'user@example.com', state: 'success' },
+          { resultText: 'Mailbox converted', copyField: 'mbx', state: 'success' },
+        ],
+      },
+      isFetching: false,
+      isSuccess: true,
+      isError: false,
+      error: null,
+    }
+    renderWithProviders(<CippApiResults apiObject={apiObject} />)
+    expect(screen.getByText('All 2 actions completed successfully')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'dismiss all results' }))
+    // the rollup and the view/download toolbar go with the last visible row
+    expect(screen.queryByText('All 2 actions completed successfully')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('download-csv')).not.toBeInTheDocument()
+    // individual rows leave once their Collapse finishes
+    await waitFor(() => {
+      expect(screen.queryByText('User created')).not.toBeInTheDocument()
+      expect(screen.queryByText('Mailbox converted')).not.toBeInTheDocument()
+    })
   })
 
   it('renders error message when isError is true and error has response data', () => {

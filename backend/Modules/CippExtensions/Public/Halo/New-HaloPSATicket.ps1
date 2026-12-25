@@ -11,13 +11,17 @@ function New-HaloPSATicket {
     # priority id or the {label, value} shape the alert form stores, matching how the
     # integration-wide DefaultPriority is read below.
     $TicketPriority,
-    [int]$TicketId
+    # TicketPriority comes from an escalation step, so an open ticket the alert is added to takes it too.
+    [switch]$RaisePriority,
+    [int]$TicketId,
+    [string]$ConsolidationKey
   )
   #Get HaloPSA Token based on the config we have.
   $Table = Get-CIPPTable -TableName Extensionsconfig
   $Configuration = ((Get-CIPPAzDataTableEntity @Table).config | ConvertFrom-Json).HaloPSA
   $TicketTable = Get-CIPPTable -TableName 'PSATickets'
   $token = Get-HaloToken -configuration $Configuration
+  $UserAgent = Get-CippUserAgent
 
   # Resolve affected user to a HaloPSA contact when the integration is configured for it.
   # Unmatched users fall through to userlookup.id = -1 (the client's General User contact).
@@ -35,10 +39,21 @@ function New-HaloPSATicket {
       $description = "$description<p><em>Affected user: $UnmatchedLabel - no matching HaloPSA contact found, ticket assigned to General User.</em></p>"
     }
   }
+  # A caller may provide a stable consolidation key when the visible title contains
+  # dynamic data such as a timestamp. Without one, retain the existing title behavior.
+  $HashBase = if ([string]::IsNullOrWhiteSpace($ConsolidationKey)) {
+    $title
+  } else {
+    $ConsolidationKey
+  }
 
-  # When linking is active, include UPN in the consolidation key so per-user tickets don't
-  # collapse onto each other when the same alert title fires for multiple users.
-  $HashInput = if ($UserLinkActive -and $UserUPN) { "$title|$UserUPN" } else { $title }
+  # Preserve the existing per-user separation when LinkTicketsToUsers is enabled.
+  $HashInput = if ($UserLinkActive -and $UserUPN) {
+    "$HashBase|$UserUPN"
+  } else {
+    $HashBase
+  }
+
   $TitleHash = Get-StringHash -String $HashInput
 
   # Halo requires a site_id whenever a specific user is set on the ticket; pull it from the
@@ -50,11 +65,19 @@ function New-HaloPSATicket {
   # reference back to the request it came from - so it bypasses the consolidation table entirely.
   # Otherwise fall back to the ticket CIPP opened for this title, when consolidation is enabled.
   $TargetTicketId = $null
+  $LegacyTicket = $null
   if ($TicketId -gt 0) {
     $TargetTicketId = $TicketId
     Write-Information "Targeting caller-supplied HaloPSA ticket: $TargetTicketId"
   } elseif ($Configuration.ConsolidateTickets) {
     $ExistingTicket = Get-CIPPAzDataTableEntity @TicketTable -Filter "PartitionKey eq 'HaloPSA' and RowKey eq '$($client)-$($TitleHash)'"
+    # Tickets opened before a stable key was supplied are stored under the title hash; adopt them
+    # once so a wording change in the title does not fork the open ticket.
+    if (-not $ExistingTicket -and -not [string]::IsNullOrWhiteSpace($ConsolidationKey)) {
+      $LegacyHashInput = if ($UserLinkActive -and $UserUPN) { "$title|$UserUPN" } else { $title }
+      $LegacyTicket = Get-CIPPAzDataTableEntity @TicketTable -Filter "PartitionKey eq 'HaloPSA' and RowKey eq '$($client)-$(Get-StringHash -String $LegacyHashInput)'"
+      $ExistingTicket = $LegacyTicket
+    }
     if ($ExistingTicket) {
       Write-Information "Ticket already exists in HaloPSA: $($ExistingTicket.TicketID)"
       $TargetTicketId = $ExistingTicket.TicketID
@@ -62,10 +85,34 @@ function New-HaloPSATicket {
   }
 
   if ($TargetTicketId) {
-    $Ticket = Invoke-RestMethod -Uri "$($Configuration.ResourceURL)/Tickets/$($TargetTicketId)?includedetails=true&includelastaction=false&nocache=undefined&includeusersassets=false&isdetailscreen=true" -ContentType 'application/json; charset=utf-8' -Method Get -Headers @{Authorization = "Bearer $($token.access_token)" } -SkipHttpErrorCheck
+    $LookupError = $null
+    $Ticket = try {
+      Invoke-RestMethod -UserAgent $UserAgent -Uri "$($Configuration.ResourceURL)/Tickets/$($TargetTicketId)?includedetails=true&includelastaction=false&nocache=undefined&includeusersassets=false&isdetailscreen=true" -ContentType 'application/json; charset=utf-8' -Method Get -Headers @{Authorization = "Bearer $($token.access_token)" }
+    }
+    catch {
+      $LookupError = (@($_.Exception.Message, $_.ErrorDetails.Message) | Where-Object { $_ }) -join ' '
+    }
     if ($Ticket.id) {
       if (!$Ticket.hasbeenclosed) {
         Write-Information 'Ticket is still open, adding new note'
+        if ($LegacyTicket -and $PSCmdlet.ShouldProcess('HaloPSA consolidation row', 'Re-key')) {
+          try {
+            $RekeyedTicket = [PSCustomObject]@{
+              PartitionKey = 'HaloPSA'
+              RowKey       = "$($client)-$($TitleHash)"
+              Title        = $LegacyTicket.Title
+              ClientId     = $LegacyTicket.ClientId
+              TicketID     = $LegacyTicket.TicketID
+              ConsolidationKey = [string]$ConsolidationKey
+            }
+            Add-CIPPAzDataTableEntity @TicketTable -Entity $RekeyedTicket -Force
+            Remove-CIPPAzDataTableEntity @TicketTable -Entity $LegacyTicket -Force
+            Write-Information "Moved consolidation row for ticket $TargetTicketId to its stable key"
+          }
+          catch {
+            Write-Information "Failed to re-key consolidation row for ticket $($TargetTicketId): $($_.Exception.Message)"
+          }
+        }
         # Halo won't take a note without an outcome - it answers "An Outcome must be entered
         # for this Action" - so fall back to 7, the built-in Internal Note outcome, when the
         # integration hasn't been given one. The failure this used to hit was the API user not
@@ -87,7 +134,7 @@ function New-HaloPSATicket {
         $NoteAdded = $false
         try {
           if ($PSCmdlet.ShouldProcess('Add note to HaloPSA ticket', 'Add note')) {
-            $Action = Invoke-RestMethod -Uri "$($Configuration.ResourceURL)/actions" -ContentType 'application/json; charset=utf-8' -Method Post -Body $body -Headers @{Authorization = "Bearer $($token.access_token)" }
+            $Action = Invoke-RestMethod -UserAgent $UserAgent -Uri "$($Configuration.ResourceURL)/actions" -ContentType 'application/json; charset=utf-8' -Method Post -Body $body -Headers @{Authorization = "Bearer $($token.access_token)" }
             Write-Information "Note added to ticket in HaloPSA: $TargetTicketId"
             $NoteAdded = $true
           }
@@ -108,7 +155,18 @@ function New-HaloPSATicket {
           }
           Write-LogMessage -message "Failed to add note to HaloPSA ticket $($TargetTicketId): $Message - falling back to creating a new ticket. $OutcomeHint" -API 'HaloPSATicket' -sev Warning -LogData (Get-CippException -Exception $_)
           Write-Information "Failed to add note to HaloPSA ticket: $Message; creating a new ticket instead"
-          Write-Information "Body we tried to ship: $body"
+        }
+
+        $EscalatedPriority = ($TicketPriority.value ?? $TicketPriority) -as [int]
+        if ($NoteAdded -and $RaisePriority -and $EscalatedPriority -gt 0 -and $Ticket.priority_id -ne $EscalatedPriority -and $PSCmdlet.ShouldProcess("HaloPSA ticket $TargetTicketId", 'Set priority')) {
+          try {
+            $PriorityBody = ConvertTo-Json -Compress -InputObject @(@{ id = [int]$TargetTicketId; priority_id = $EscalatedPriority })
+            $null = Invoke-RestMethod -UserAgent $UserAgent -Uri "$($Configuration.ResourceURL)/Tickets" -ContentType 'application/json; charset=utf-8' -Method Post -Body $PriorityBody -Headers @{Authorization = "Bearer $($token.access_token)" }
+            Write-Information "Priority of HaloPSA ticket $TargetTicketId set to $EscalatedPriority"
+          }
+          catch {
+            Write-LogMessage -message "Failed to set the priority of HaloPSA ticket $($TargetTicketId): $($_.Exception.Message)" -API 'HaloPSATicket' -sev Warning -LogData (Get-CippException -Exception $_)
+          }
         }
 
         if ($NoteAdded) {
@@ -124,7 +182,10 @@ function New-HaloPSATicket {
     else {
       Write-Information 'Existing ticket could not be found. Creating a new ticket instead.'
       if ($TicketId -gt 0) {
-        Write-LogMessage -message "HaloPSA ticket $TargetTicketId could not be found - the update was raised as a new ticket instead. Check the reference on the scheduled task." -API 'HaloPSATicket' -sev Warning
+        # Halo reads the ticket as the API application's login agent, so a ticket outside that agent's
+        # teams, ticket types or clients looks the same as one that does not exist.
+        $Detail = if ($LookupError) { " ($LookupError)" } else { '' }
+        Write-LogMessage -message "HaloPSA ticket $TargetTicketId could not be found$Detail - the update was raised as a new ticket instead. Check the ticket number, and that the agent the HaloPSA API application logs in as has 'Can view Tickets that are assigned to other Agents' and 'Can Edit Tickets Which Are Not Assigned To Them'." -API 'HaloPSATicket' -sev Warning
       }
     }
   }
@@ -172,7 +233,7 @@ function New-HaloPSATicket {
   #
   # This only runs on the create path. The note path above (a caller-supplied TicketId or a
   # ConsolidateTickets match) returns before here, so appending a note to an existing ticket
-  # deliberately leaves its priority alone - the same way tickettype_id is not re-applied.
+  # leaves its priority alone unless RaisePriority is set - the same way tickettype_id is not re-applied.
   $PrioritySources = @(
     @{ Label = 'alert'; Value = ($TicketPriority.value ?? $TicketPriority) }
     @{ Label = 'HaloPSA.DefaultPriority'; Value = ($Configuration.DefaultPriority.value ?? $Configuration.DefaultPriority) }
@@ -225,10 +286,9 @@ function New-HaloPSATicket {
   $body = ConvertTo-Json -Compress -Depth 10 -InputObject @($Object)
 
   Write-Information 'Sending ticket to HaloPSA'
-  Write-Information $body
   try {
     if ($PSCmdlet.ShouldProcess('Send ticket to HaloPSA', 'Create ticket')) {
-      $Ticket = Invoke-RestMethod -Uri "$($Configuration.ResourceURL)/Tickets" -ContentType 'application/json; charset=utf-8' -Method Post -Body $body -Headers @{Authorization = "Bearer $($token.access_token)" }
+      $Ticket = Invoke-RestMethod -UserAgent $UserAgent -Uri "$($Configuration.ResourceURL)/Tickets" -ContentType 'application/json; charset=utf-8' -Method Post -Body $body -Headers @{Authorization = "Bearer $($token.access_token)" }
       Write-Information "Ticket created in HaloPSA: $($Ticket.id)"
 
       if ($Configuration.ConsolidateTickets) {
@@ -238,6 +298,7 @@ function New-HaloPSATicket {
           Title        = $title
           ClientId     = $client
           TicketID     = $Ticket.id
+          ConsolidationKey = [string]$ConsolidationKey
         }
         Add-CIPPAzDataTableEntity @TicketTable -Entity $TicketObject -Force
         Write-Information 'Ticket added to consolidation table'
@@ -254,7 +315,6 @@ function New-HaloPSATicket {
     }
     Write-LogMessage -message "Failed to send ticket to HaloPSA: $Message" -API 'HaloPSATicket' -sev Error -LogData (Get-CippException -Exception $_)
     Write-Information "Failed to send ticket to HaloPSA: $Message"
-    Write-Information "Body we tried to ship: $body"
     return "Failed to send ticket to HaloPSA: $Message"
   }
 }

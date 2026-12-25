@@ -1,42 +1,45 @@
-import {
-  Cancel,
-  Check,
-  CompassCalibration,
-  LaptopWindows,
-  MailOutlined,
-  Shield,
-  Description,
-  GroupOutlined,
-  PrecisionManufacturing,
-  BarChart,
-} from '@mui/icons-material'
-import { Chip, Link, SvgIcon, Tooltip } from '@mui/material'
+import { Chip, Link, SvgIcon, Tooltip, Typography } from '@mui/material'
+import { CippIcons } from './icon-registry'
 import NextLink from 'next/link'
 import { alpha } from '@mui/material/styles'
 import { Box } from '@mui/system'
-import { formatCellText, CippCellText } from '../components/CippTable/CippCellText'
+import { formatCellText } from '../components/CippTable/CippCellText'
 import { CippCopyToClipBoard } from '../components/CippComponents/CippCopyToClipboard'
 import { getCippLicenseTranslation } from './get-cipp-license-translation'
+import { formatBytes } from './instance-diagnostics'
 import CippDataTableButton from '../components/CippTable/CippDataTableButton'
+
+/**
+ * True only for a string that parses as an absolute http(s) URL. Used before any value
+ * from tenant data is handed to an active attribute (href, img src).
+ */
+export const isHttpUrl = (value) => {
+  if (typeof value !== 'string') return false
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
 import { LinearProgressWithLabel } from '../components/linearProgressWithLabel'
 import { CippLocationDialog } from '../components/CippComponents/CippLocationDialog'
 import { isoDuration, en } from '@musement/iso-duration'
 import { CippTimeAgo } from '../components/CippComponents/CippTimeAgo'
 import { getCippRoleTranslation } from './get-cipp-role-translation'
-import {
-  BuildingOfficeIcon,
-  CogIcon,
-  ServerIcon,
-  UserIcon,
-  UsersIcon,
-} from '@heroicons/react/24/outline'
 import { getCippTranslation } from './get-cipp-translation'
 import DOMPurify from 'dompurify'
+import {
+  formatCaCoverageReason,
+  formatCaCoverageReasons,
+} from './format-ca-coverage-reason'
+import { getImpactResultColor, getImpactResultLabel } from './ca-policy-impact'
 import { getSignInErrorCodeTranslation } from './get-cipp-signin-errorcode-translation'
 import { CollapsibleChipList } from '../components/CippComponents/CollapsibleChipList'
 import countryList from '../data/countryList.json'
 import { getStandards } from './standards-data'
 import { parseCippDate } from './parse-cipp-date'
+import { archiveStatusLabel } from './sharepoint-archive'
 
 // Helper function to convert country codes to country names
 const getCountryNameFromCode = (countryCode) => {
@@ -47,18 +50,117 @@ const getCountryNameFromCode = (countryCode) => {
 // Shared so the card list and the extended-info drawer can label a portal link with the
 // same glyph the table cell uses.
 export const portalIcons = {
-  portal_m365: CogIcon,
-  portal_exchange: MailOutlined,
-  portal_entra: UserIcon,
-  portal_teams: UsersIcon,
-  portal_azure: ServerIcon,
-  portal_intune: LaptopWindows,
-  portal_security: Shield,
-  portal_compliance: CompassCalibration,
-  portal_sharepoint: Description,
-  portal_platform: PrecisionManufacturing,
-  portal_bi: BarChart,
+  portal_m365: CippIcons.CogIcon,
+  portal_exchange: CippIcons.MailOutlined,
+  portal_entra: CippIcons.UserIcon,
+  portal_teams: CippIcons.UsersIcon,
+  portal_azure: CippIcons.ServerIcon,
+  portal_intune: CippIcons.LaptopWindows,
+  portal_security: CippIcons.Shield,
+  portal_compliance: CippIcons.CompassCalibration,
+  portal_sharepoint: CippIcons.Description,
+  portal_platform: CippIcons.PrecisionManufacturing,
+  portal_bi: CippIcons.BarChart,
 }
+
+// Intune policy families the backend has no name for fall back to the raw Graph assignments
+// URL — read the @odata type out of it rather than printing the URL in the cell.
+const INTUNE_POLICY_TYPE_NAMES = {
+  macOSSoftwareUpdateConfiguration: 'macOS Update Configuration',
+}
+const readablePolicyTypeName = (value) => {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return value
+  const type = value.match(/microsoft\.graph\.([A-Za-z0-9]+)/)?.[1]
+  if (!type) return value
+  return (
+    INTUNE_POLICY_TYPE_NAMES[type] ??
+    type
+      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/([A-Za-z])(\d)/g, '$1 $2')
+      .replace(/^./, (c) => c.toUpperCase())
+  )
+}
+
+const absoluteDateArray = [
+  'uploadedDate',
+  'WindowStart',
+  'WindowEnd',
+  'CreatedUtc',
+  'DownloadedUtc',
+  'ProcessedUtc',
+  'NextAttemptUtc',
+  'LastErrorUtc',
+  'LastPolledUtc',
+  'QueuedUtc', // Worker health job queue
+  'StartedUtc', // Worker health job queue
+  'CompletedUtc', // Worker health job queue
+  'FirstSeen', // Alert lifecycle
+  'LastSeen', // Alert lifecycle
+  'LastChecked', // Alert lifecycle
+  'ResolvedAt', // Alert lifecycle
+  'ExtractedAt', // BEC run: when the investigation snapshot was taken
+  'RequestedAt', // BEC run: when the run was requested
+]
+
+const timeAgoArray = [
+  'ExecutedTime',
+  'ScheduledTime',
+  'Timestamp',
+  'timestamp',
+  'DateTime',
+  'LastRun',
+  'lastRun', // Baselines
+  'lastRemediated', // Baselines
+  'deviationAt', // Baselines
+  'deviationExpires', // Baselines
+  'overrideAt', // Baselines
+  'overrideExpires', // Baselines
+  'enteredStageAt', // Baselines
+  'LastRefresh',
+  'createdDateTime',
+  'activatedDateTime',
+  'lastModifiedDateTime',
+  'endDateTime',
+  'ReceivedTime',
+  'Expires',
+  'updatedAt',
+  'createdAt',
+  'Received',
+  'Date',
+  'WhenCreated',
+  'WhenChanged',
+  'CreationTime',
+  'renewalDate',
+  'commitmentTerm.renewalConfiguration.renewalDate',
+  'purchaseDate',
+  'NextOccurrence',
+  'LastOccurrence',
+  'NotBefore',
+  'NotAfter',
+  'latestDataCollection',
+  'requestDate', // App Consent Requests
+  'reviewedDate', // App Consent Requests
+  'GeneratedAt', // Report Builder
+  'RecordedAt', // Container update history
+  'directTenantAuthDate', // Direct tenant service account
+  'ServiceAccountLastAuth', // Direct tenant service account
+  'firstSync', // Mailbox mobile devices
+  'lastSyncAttempt', // Mailbox mobile devices
+  'lastSuccessSync', // Mailbox mobile devices
+  'accountOnlyWipeRequestTime', // Mailbox mobile devices
+  'accountOnlyWipeAckTime', // Mailbox mobile devices
+]
+
+const matchDateTime =
+  /([dD]ate[tT]ime|[Ee]xpiration|[Tt]imestamp|[sS]tart[Dd]ate|[eE]nd[Dd]ate)/
+
+// Columns rendered as dates. The table sizes these columns from this check too, so a date's
+// raw text form never decides the column width.
+export const isCippDateColumn = (cellName) =>
+  absoluteDateArray.includes(cellName) ||
+  timeAgoArray.includes(cellName) ||
+  matchDateTime.test(cellName)
 
 export const getCippFormatting = (
   data,
@@ -120,8 +222,30 @@ export const getCippFormatting = (
     return 'Download Baseline'
   }
 
-  if (cellName === 'Severity' || cellName === 'logsToInclude') {
-    if (data == null) {
+  // A country-based named location carries every ISO code — chipped with an expander it
+  // stays a few lines tall instead of a ~600px wall of text on a card.
+  if (
+    cellName === 'rangeOrLocation' &&
+    typeof data === 'string' &&
+    data.includes(',')
+  ) {
+    const entries = data
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+    return isText ? data : renderChipList(entries, 6)
+  }
+
+  if (cellName === 'PolicyTypeName') {
+    return formatCellText(readablePolicyTypeName(data), isText)
+  }
+
+  if (
+    cellName === 'Severity' ||
+    cellName === 'logsToInclude' ||
+    cellName === 'vulnerabilitySeverityLevel'
+  ) {
+    if (data == null || data === '') {
       return isText ? (
         'No data'
       ) : (
@@ -152,14 +276,45 @@ export const getCippFormatting = (
     }
   }
 
+  if (cellName === 'exploitabilityLevel' && !isText && data) {
+    const exploitLevels = {
+      NoExploit: ['No Known Exploit', 'default'],
+      ExploitIsPublic: ['Public Exploit Available', 'warning'],
+      ExploitIsVerified: ['Exploit Verified', 'error'],
+      ExploitIsInKit: ['Exploit In Kit', 'error'],
+    }
+    const [label, color] = exploitLevels[data] ?? [data, 'info']
+    return <Chip variant="outlined" label={label} size="small" color={color} />
+  }
+
   if (cellNameLower === 'compliancestate') {
-    if (isText) return data
-    const label = data?.label ?? data
+    const raw = data?.label ?? data
+    const complianceStateLabels = {
+      compliant: 'Compliant',
+      remediated: 'Remediated',
+      noncompliant: 'Non-compliant',
+      error: 'Error',
+      conflict: 'Conflict',
+      notapplicable: 'Not applicable',
+      unknown: 'Unknown',
+      notassigned: 'Not assigned',
+      ingraceperiod: 'In grace period',
+    }
     const complianceStateColor = {
       compliant: 'success',
+      remediated: 'success',
       noncompliant: 'error',
+      error: 'error',
+      conflict: 'warning',
+      ingraceperiod: 'warning',
+      notapplicable: 'default',
+      unknown: 'default',
+      notassigned: 'default',
     }
-    const color = complianceStateColor[String(label).toLowerCase()] ?? 'default'
+    const key = String(raw ?? '').toLowerCase()
+    const label = complianceStateLabels[key] ?? raw
+    if (isText) return label
+    const color = complianceStateColor[key] ?? 'default'
     return <Chip variant="outlined" label={label} size="small" color={color} />
   }
 
@@ -171,6 +326,26 @@ export const getCippFormatting = (
       serverad: 'Microsoft Entra hybrid joined',
     }
     return trustTypeMap[data.toLowerCase()] ?? data
+  }
+
+  // Windows 365 Cloud PC disk encryption and connection check (cloudPC.diskEncryptionState, connectivityResult.status)
+  if (cellName === 'diskEncryptionState' && typeof data === 'string' && data) {
+    const diskEncryptionMap = {
+      encryptedusingplatformmanagedkey: 'Encrypted (Microsoft-managed key)',
+      encryptedusingcustomermanagedkey: 'Encrypted (customer-managed key)',
+      notencrypted: 'Not encrypted',
+      notavailable: 'Not available',
+    }
+    return diskEncryptionMap[data.toLowerCase()] ?? data
+  }
+  if (cellName === 'connectivityResult.status' && typeof data === 'string' && data) {
+    const connectivityMap = {
+      available: 'Healthy',
+      availablewithwarning: 'Healthy with warnings',
+      unavailable: 'Failing',
+      unknown: 'Not checked yet',
+    }
+    return connectivityMap[data.toLowerCase()] ?? data
   }
 
   // Microsoft Entra device join type (Intune managedDevice.joinType)
@@ -232,13 +407,20 @@ export const getCippFormatting = (
   if (
     cellName === 'prohibitSendReceiveQuotaInBytes' ||
     cellName === 'storageUsedInBytes' ||
+    cellName === 'fileStreamSizeInBytes' ||
     cellName === 'cleanupReclaimBytes' ||
+    cellName === 'versionEstimateBytes' ||
+    cellName === 'packageSizeInBytes' ||
     cellName === 'ArchiveSize'
   ) {
     //convert bytes to GB
     const bytes = data
     if (bytes === null || bytes === undefined) {
-      if (cellName === 'cleanupReclaimBytes') {
+      if (
+        cellName === 'cleanupReclaimBytes' ||
+        cellName === 'packageSizeInBytes' ||
+        cellName === 'versionEstimateBytes'
+      ) {
         return isText ? '—' : formatCellText('—', isText)
       }
       return isText ? (
@@ -247,15 +429,30 @@ export const getCippFormatting = (
         <Chip variant="outlined" label="No data" size="small" color="info" />
       )
     }
-    if (cellName === 'cleanupReclaimBytes' && Number(bytes) === 0) {
+    if (
+      (cellName === 'cleanupReclaimBytes' ||
+        cellName === 'versionEstimateBytes') &&
+      Number(bytes) === 0
+    ) {
       return isText ? '—' : formatCellText('—', isText)
+    }
+    if (cellName === 'packageSizeInBytes') {
+      return formatCellText(formatBytes(bytes), isText)
     }
     const gb = bytes / 1024 / 1024 / 1024
     return formatCellText(`${gb.toFixed(2)} GB`, isText)
   }
 
+  if (cellName === 'archiveStatus' && archiveStatusLabel(data) !== data) {
+    return formatCellText(archiveStatusLabel(data), isText)
+  }
+
   if (cellName === 'cleanupSignals') {
-    const labels = Array.isArray(data) ? data.filter(Boolean) : data ? [String(data)] : []
+    const labels = Array.isArray(data)
+      ? data.filter(Boolean)
+      : data
+        ? [String(data)]
+        : []
     if (labels.length === 0) {
       return isText ? '—' : formatCellText('—', isText)
     }
@@ -263,31 +460,19 @@ export const getCippFormatting = (
   }
 
   if (cellName === 'info.logoUrl') {
-    return isText ? (
-      data
-    ) : data ? (
+    if (isText) return data
+    if (!data) return ''
+    // Only render an <img> for an http(s) URL; anything else (javascript:, data:, garbage)
+    // falls back to plain text so tenant-supplied data can never become an active source.
+    if (!isHttpUrl(data)) return formatCellText(data, isText)
+    return (
       <img src={data} alt="logo" style={{ width: '16px', height: '16px' }} />
-    ) : (
-      ''
     )
   }
 
   // Audit-log coverage timestamps: render as an ABSOLUTE date in the browser's local timezone
   // (long format) rather than relative "x ago". The UTC ISO values carry a Z so they're
   // unambiguous; parseCippDate also handles epoch. Checked before the relative timeAgoArray below.
-  const absoluteDateArray = [
-    'WindowStart',
-    'WindowEnd',
-    'CreatedUtc',
-    'DownloadedUtc',
-    'ProcessedUtc',
-    'NextAttemptUtc',
-    'LastErrorUtc',
-    'LastPolledUtc',
-    'QueuedUtc', // Worker health job queue
-    'StartedUtc', // Worker health job queue
-    'CompletedUtc', // Worker health job queue
-  ]
   if (absoluteDateArray.includes(cellName)) {
     if (data === null || data === undefined || data === '') {
       return isText ? '' : ''
@@ -299,54 +484,13 @@ export const getCippFormatting = (
     // receive a rendered node ('both': off-canvas, card views) or explicitly wants a
     // string (false: CSV export); a raw Date is not a valid React child.
     // cell mode: long absolute string in the browser's locale + timezone.
-    if (isText) return canReceive === 'both' || canReceive === false ? dt.toLocaleString() : dt
+    if (isText)
+      return canReceive === 'both' || canReceive === false
+        ? dt.toLocaleString()
+        : dt
     return dt.toLocaleString()
   }
 
-  const timeAgoArray = [
-    'ExecutedTime',
-    'ScheduledTime',
-    'Timestamp',
-    'timestamp',
-    'DateTime',
-    'LastRun',
-    'lastRun', // Baselines
-    'lastRemediated', // Baselines
-    'deviationAt', // Baselines
-    'deviationExpires', // Baselines
-    'enteredStageAt', // Baselines
-    'LastRefresh',
-    'createdDateTime',
-    'activatedDateTime',
-    'lastModifiedDateTime',
-    'endDateTime',
-    'ReceivedTime',
-    'Expires',
-    'updatedAt',
-    'createdAt',
-    'Received',
-    'Date',
-    'WhenCreated',
-    'WhenChanged',
-    'CreationTime',
-    'renewalDate',
-    'commitmentTerm.renewalConfiguration.renewalDate',
-    'purchaseDate',
-    'NextOccurrence',
-    'LastOccurrence',
-    'NotBefore',
-    'NotAfter',
-    'latestDataCollection',
-    'requestDate', // App Consent Requests
-    'reviewedDate', // App Consent Requests
-    'GeneratedAt', // Report Builder
-    'RecordedAt', // Container update history
-    'directTenantAuthDate', // Direct tenant service account
-    'ServiceAccountLastAuth', // Direct tenant service account
-  ]
-
-  const matchDateTime =
-    /([dD]ate[tT]ime|[Ee]xpiration|[Tt]imestamp|[sS]tart[Dd]ate)/
   if (timeAgoArray.includes(cellName) || matchDateTime.test(cellName)) {
     return isText && canReceive === false ? (
       parseCippDate(data).toLocaleString() // This runs if canReceive is false and isText is true
@@ -365,40 +509,6 @@ export const getCippFormatting = (
     ) : (
       <CippCopyToClipBoard text={data} type="password" />
     )
-  }
-
-  // Handle hardware hash fields
-  const hardwareHashFields = ['hardwareHash', 'Hardware Hash']
-  if (
-    typeof data === 'string' &&
-    (hardwareHashFields.includes(cellName) ||
-      cellNameLower.includes('hardware'))
-  ) {
-    if (data.length > 15) {
-      return isText ? (
-        data
-      ) : (
-        <Tooltip title={data} placement="top" arrow>
-          <CippCellText>{data.substring(0, 15)}...</CippCellText>
-        </Tooltip>
-      )
-    }
-    return formatCellText(data, isText)
-  }
-
-  // Handle log message field
-  const messageFields = ['Message']
-  if (messageFields.includes(cellName)) {
-    if (typeof data === 'string' && data.length > 120) {
-      return isText ? (
-        data
-      ) : (
-        <Tooltip title={data} placement="top" arrow>
-          <CippCellText>{data.substring(0, 120)}...</CippCellText>
-        </Tooltip>
-      )
-    }
-    return formatCellText(data, isText)
   }
 
   if (
@@ -454,6 +564,7 @@ export const getCippFormatting = (
   if (
     cellName === 'percentOfTenant' ||
     cellName === 'percentOfSite' ||
+    cellName === 'versionPercent' ||
     cellName === 'percentUsed'
   ) {
     if (data === undefined || data === null || data === '') {
@@ -527,15 +638,17 @@ export const getCippFormatting = (
     )
   }
 
-  if (cellName === 'ScoreExplanation') {
+  // Findings are {Check, Finding} objects and fall through to the table button; older results are one string.
+  if (cellName === 'ScoreExplanation' && (typeof data === 'string' || (Array.isArray(data) && !data.length))) {
+    const label = typeof data === 'string' ? data : 'No issues'
     return isText ? (
-      data
+      label
     ) : (
-      <Chip variant="outlined" label={data} size="small" color="info" />
+      <Chip variant="outlined" label={label} size="small" color="info" />
     )
   }
 
-  if (cellName === 'DMARCActionPolicy') {
+  if (cellName === 'DMARCActionPolicy' || cellName === 'DMARCSubdomainPolicy') {
     if (data === '') {
       data = 'No DMARC Action'
     }
@@ -596,13 +709,13 @@ export const getCippFormatting = (
               if (item?.type === 'Group') {
                 icon = (
                   <SvgIcon sx={{ ml: 0.25 }}>
-                    <GroupOutlined />
+                    <CippIcons.GroupOutlined />
                   </SvgIcon>
                 )
               } else {
                 icon = (
                   <SvgIcon sx={{ ml: 0.25 }}>
-                    <BuildingOfficeIcon />
+                    <CippIcons.BuildingOfficeIcon />
                   </SvgIcon>
                 )
               }
@@ -630,13 +743,13 @@ export const getCippFormatting = (
       if (data?.type === 'Group') {
         icon = (
           <SvgIcon sx={{ ml: 0.25 }}>
-            <GroupOutlined />
+            <CippIcons.GroupOutlined />
           </SvgIcon>
         )
       } else {
         icon = (
           <SvgIcon sx={{ ml: 0.25 }}>
-            <BuildingOfficeIcon />
+            <CippIcons.BuildingOfficeIcon />
           </SvgIcon>
         )
       }
@@ -672,16 +785,25 @@ export const getCippFormatting = (
       compliant: 'success',
       drift: 'error',
       conflict: 'error',
+      error: 'error',
       accepted: 'info',
       'partially accepted': 'warning',
       'denied - remediate pending': 'warning',
       'denied - delete pending': 'warning',
       'skipped - no license': 'default',
       'no data': 'default',
+      covered: 'success',
+      excluded: 'warning',
     }
     const baselineColor = baselineStatusColors[String(data).toLowerCase()]
     if (baselineColor) {
-      if (isText) return data
+      const displayLabel =
+        String(data).toLowerCase() === 'covered'
+          ? 'Covered'
+          : String(data).toLowerCase() === 'excluded'
+            ? 'Excluded'
+            : data
+      if (isText) return displayLabel
       // Pending states answer the "when does something happen?" question inline.
       const baselineStatusTooltips = {
         'no data': 'Not collected yet - happens automatically on the next run.',
@@ -691,12 +813,14 @@ export const getCippFormatting = (
           'Fixed automatically on the next run (within 12 hours), or use Remediate Now.',
         'denied - delete pending':
           'Removed automatically on the next run (within 12 hours).',
+        error:
+          'The last remediation failed. Open the standard and use View Logs on the run for the error.',
       }
       const statusTooltip = baselineStatusTooltips[String(data).toLowerCase()]
       const chip = (
         <Chip
           variant="outlined"
-          label={data}
+          label={displayLabel}
           size="small"
           color={baselineColor}
         />
@@ -707,6 +831,19 @@ export const getCippFormatting = (
         chip
       )
     }
+  }
+
+  // GDAP role mapping group health, from ListGDAPRoles?validate=true
+  if (cellName === 'GroupStatus') {
+    if (isText) return data
+    const groupStatusColors = {
+      valid: 'success',
+      stale: 'warning',
+      created: 'success',
+      missing: 'error',
+    }
+    const color = groupStatusColors[String(data).toLowerCase()] ?? 'default'
+    return <Chip variant="outlined" label={data} size="small" color={color} />
   }
 
   if (cellName === 'outcome') {
@@ -747,7 +884,7 @@ export const getCippFormatting = (
   if (cellName === 'sourceTemplate') {
     // Baselines: which template's configuration is effective for this row
     if (isText) return data
-    const color = data === 'Tenant Override' ? 'success' : 'info'
+    const color = data === 'Tenant Override' ? 'warning' : 'info'
     return <Chip variant="outlined" label={data} size="small" color={color} />
   }
 
@@ -761,6 +898,13 @@ export const getCippFormatting = (
     }
     const color = postureColors[String(data).toLowerCase()] ?? 'default'
     return <Chip variant="outlined" label={data} size="small" color={color} />
+  }
+
+  if (cellName === 'disableScheduledRuns') {
+    // Baseline template: whether it runs on the schedule or only when someone runs it
+    const label = data ? 'Manual only' : 'Scheduled'
+    if (isText) return label
+    return <Chip variant="outlined" label={label} size="small" color={data ? 'warning' : 'success'} />
   }
 
   if (cellName === 'complianceStatus') {
@@ -777,8 +921,7 @@ export const getCippFormatting = (
 
   if (cellName === 'standardName') {
     // Already resolved for templates; do a standards.json lookup for classic standards
-    if (!data?.startsWith('standards.'))
-      return formatCellText(data, isText)
+    if (!data?.startsWith('standards.')) return formatCellText(data, isText)
     const baseName = data.split('.').slice(0, -1).join('.')
     const label =
       getStandards().find((s) => s.name === data)?.label ??
@@ -890,9 +1033,9 @@ export const getCippFormatting = (
         'No'
       )
     ) : data.enabled ? (
-      <Check fontSize="10" />
+      <CippIcons.Check fontSize="10" titleAccess="Yes" />
     ) : (
-      <Cancel fontSize="10" />
+      <CippIcons.Close fontSize="10" titleAccess="No" />
     )
   }
 
@@ -1099,13 +1242,28 @@ export const getCippFormatting = (
     )
   }
 
+  // Template usage (Intune templates): one chip per baseline / standards template that
+  // references the template, instead of an opaque "N items" button (#1220).
+  if (
+    cellName === 'usage' &&
+    Array.isArray(data) &&
+    data.length > 0 &&
+    data.every((entry) => typeof entry?.label === 'string')
+  ) {
+    const labels = data.map((entry) => entry.label)
+    return isText ? labels.join(', ') : renderChipList(labels, 3)
+  }
+
   // handle role members
   // Without this the CSV/PDF exports fall through to the generic object branch and emit raw
   // JSON per member. The on-screen cell keeps rendering as the items button.
   if (cellName === 'Members' && Array.isArray(data)) {
     return isText ? (
       data
-        .map((member) => member?.displayName || member?.userPrincipalName || member?.id)
+        .map(
+          (member) =>
+            member?.displayName || member?.userPrincipalName || member?.id
+        )
         .filter(Boolean)
         .join(', ')
     ) : (
@@ -1220,9 +1378,9 @@ export const getCippFormatting = (
               'No'
             )
           ) : parsedData[0] ? (
-            <Check fontSize="10" />
+            <CippIcons.Check fontSize="10" titleAccess="Yes" />
           ) : (
-            <Cancel fontSize="10" />
+            <CippIcons.Close fontSize="10" titleAccess="No" />
           )
         }
 
@@ -1308,7 +1466,11 @@ export const getCippFormatting = (
       )
     ) : (
       <Box component="span">
-        {data ? <Check fontSize="10" /> : <Cancel fontSize="10" />}
+        {data ? (
+          <CippIcons.Check fontSize="10" titleAccess="Yes" />
+        ) : (
+          <CippIcons.Close fontSize="10" titleAccess="No" />
+        )}
       </Box>
     )
   }
@@ -1428,14 +1590,7 @@ export const getCippFormatting = (
   //parse and would otherwise render as a link relative to the CIPP instance, so
   //those are shown as plain text with only the copy button.
   if (typeof data === 'string' && data.toLowerCase().startsWith('http')) {
-    let isValidUrl = false
-    try {
-      const parsedUrl = new URL(data)
-      isValidUrl =
-        parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:'
-    } catch {
-      isValidUrl = false
-    }
+    const isValidUrl = isHttpUrl(data)
     if (isText) {
       return data
     }
@@ -1479,6 +1634,55 @@ export const getCippFormatting = (
 
   if (cellName === 'AutoMapUrl') {
     return isText ? data : <CippCopyToClipBoard text={data} />
+  }
+
+  // CA policy usage report: how the policy itself evaluated for a sampled sign-in.
+  if (cellName === 'policyResult') {
+    const label = getImpactResultLabel(data)
+    if (isText) {
+      return label
+    }
+    const tone = getImpactResultColor(data)
+    return (
+      <Chip
+        variant="outlined"
+        label={label}
+        size="small"
+        color={tone === 'neutral' ? 'default' : tone}
+      />
+    )
+  }
+
+  // CA policy identity coverage: grid shows a count/top-reason summary; full lists belong in off-canvas.
+  if (cellName === 'includeReasons' || cellName === 'excludeReasons') {
+    const reasons = Array.isArray(data) ? data : []
+    const noun = cellName === 'includeReasons' ? 'include' : 'exclude'
+    const labels = formatCaCoverageReasons(reasons)
+    if (isText) {
+      return labels.length > 0 ? labels.join(' · ') : ''
+    }
+    if (reasons.length === 0) {
+      return (
+        <Typography variant="body2" color="text.secondary">
+          -
+        </Typography>
+      )
+    }
+    if (reasons.length === 1) {
+      return (
+        <Typography variant="body2" noWrap title={labels[0]}>
+          {labels[0]}
+        </Typography>
+      )
+    }
+    const summary = `${reasons.length} ${noun}s`
+    return (
+      <Tooltip title={labels.join(' · ')}>
+        <Typography variant="body2" color="text.secondary">
+          {summary}
+        </Typography>
+      </Tooltip>
+    )
   }
 
   // handle autocomplete labels

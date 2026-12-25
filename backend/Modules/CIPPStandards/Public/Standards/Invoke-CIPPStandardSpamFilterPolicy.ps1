@@ -13,23 +13,31 @@ function Invoke-CIPPStandardSpamFilterPolicy {
         CAT
             Defender Standards
         TAG
+            "CIS M365 7.0.0 (2.1.14)"
+            "mdo_spamaction"
+            "mdo_highconfidencespamaction"
+            "mdo_bulkspamaction"
+            "mdo_phisspamacation"
+            "mdo_highconfidencephishaction"
+            "mdo_bulkthreshold"
+            "mdo_quarantineretentionperiod"
+            "mdo_zapspam"
+            "mdo_zapphish"
             "ORCA100"
             "ORCA101"
             "ORCA102"
-            "ORCA103"
             "ORCA104"
-            "ORCA123"
             "ORCA139"
             "ORCA140"
             "ORCA141"
             "ORCA142"
             "ORCA143"
-            "ORCA224"
             "ORCA231"
-            "ORCA241"
             "CISAMSEXO141"
             "CISAMSEXO142"
             "CISAMSEXO143"
+            "ORCA106"
+            "CIS_2_1_14"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.SpamFilterPolicy.name","label":"Policy Name","required":true,"defaultValue":"CIPP Default Spam Filter Policy"}
             {"type":"number","label":"Bulk email threshold (Default 7)","name":"standards.SpamFilterPolicy.BulkThreshold","defaultValue":7,"validators":{"min":{"value":1,"message":"Minimum value is 1"},"max":{"value":9,"message":"Maximum value is 9"}}}
@@ -213,7 +221,8 @@ function Invoke-CIPPStandardSpamFilterPolicy {
     ($RuleState.HostedContentFilterPolicy -eq $PolicyName) -and
     ($RuleState.State -eq 'Enabled') -and
     ($RuleState.Priority -eq 0) -and
-    (!(Compare-Object -ReferenceObject $RuleState.RecipientDomainIs -DifferenceObject $AcceptedDomains.Name))
+    (!(Compare-Object -ReferenceObject $RuleState.RecipientDomainIs -DifferenceObject $AcceptedDomains.Name)) -and
+    (-not $RuleState.SentTo) -and (-not $RuleState.SentToMemberOf)
 
     if ($Settings.remediate -eq $true) {
         if ($StateIsCorrect -eq $true) {
@@ -301,11 +310,19 @@ function Invoke-CIPPStandardSpamFilterPolicy {
                 $cmdParams.Add('HostedContentFilterPolicy', $PolicyName)
             }
 
+            # A user or group inclusion ANDs with the domain list and narrows the policy to those recipients.
+            $ClearedInclusions = @(foreach ($Scope in 'SentTo', 'SentToMemberOf') {
+                    if ($RuleState.$Scope) { $cmdParams[$Scope] = $null; "${Scope}: $($RuleState.$Scope -join ', ')" }
+                })
+
             if ($RuleState.Name -eq $PolicyName) {
                 try {
                     $cmdParams.Add('Identity', "$PolicyName")
                     $null = New-ExoRequest -TenantId $Tenant -cmdlet 'Set-HostedContentFilterRule' -cmdParams $cmdParams -UseSystemMailbox $true
                     Write-LogMessage -API 'Standards' -Tenant $Tenant -message "Updated Spam Filter rule $PolicyName." -sev Info
+                    if ($ClearedInclusions) {
+                        Write-LogMessage -API 'Standards' -tenant $Tenant -message "Removed the user and group inclusions from rule '$PolicyName' so its policy applies to every accepted domain. Removed $($ClearedInclusions -join '; ')" -sev Info
+                    }
                 } catch {
                     Write-LogMessage -API 'Standards' -Tenant $Tenant -message "Failed to update Spam Filter rule $PolicyName." -sev Error -LogData $_
                 }
@@ -340,7 +357,6 @@ function Invoke-CIPPStandardSpamFilterPolicy {
     }
 
     if ($Settings.report -eq $true) {
-        Add-CIPPBPAField -FieldName 'SpamFilterPolicy' -FieldValue $StateIsCorrect -StoreAs bool -Tenant $Tenant
         $CurrentValue = @{
             Name                             = $CurrentState.Name
             SpamAction                       = $CurrentState.SpamAction

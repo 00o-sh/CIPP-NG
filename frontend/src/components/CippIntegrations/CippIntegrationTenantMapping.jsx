@@ -10,6 +10,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry"
 import { Grid } from "@mui/system";
 import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
@@ -19,9 +20,7 @@ import { useRouter } from "next/router";
 import extensions from "../../data/Extensions.json";
 import { useEffect } from "react";
 import { CippDataTable } from "../CippTable/CippDataTable";
-import { PlusSmallIcon, SparklesIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { CippFormTenantSelector } from "../CippComponents/CippFormTenantSelector";
-import { Sync, SyncAlt } from "@mui/icons-material";
 import { CippFormComponent } from "../CippComponents/CippFormComponent";
 import { CippApiResults } from "../CippComponents/CippApiResults";
 import { ApiGetCallWithPagination } from "../../api/ApiCall";
@@ -101,6 +100,7 @@ const CippIntegrationSettings = ({ children }) => {
       IntegrationName: selectedCompany.label,
       IntegrationId: selectedCompany.value,
       TenantDomain: selectedTenant.addedFields.defaultDomainName,
+      ...(supportsSyncPasswords && { SyncPasswords: true }),
     };
 
     setTableData([...tableData, newRowData]);
@@ -148,6 +148,7 @@ const CippIntegrationSettings = ({ children }) => {
           TenantDomain: tenant.defaultDomainName,
           IntegrationName: matchingCompany.name,
           IntegrationId: matchingCompany.value,
+          ...(supportsSyncPasswords && { SyncPasswords: true }),
         });
       }
     });
@@ -186,26 +187,61 @@ const CippIntegrationSettings = ({ children }) => {
     });
   };
 
+  const extension = extensions.find((extension) => extension.id === router.query.id);
+  const supportsSyncPasswords = ["Hudu", "NinjaOne"].includes(extension?.id);
+
+  const handleToggleSyncPasswords = (row) => {
+    const target = Array.isArray(row) ? row[0] : row;
+    setTableData(
+      tableData.map((item) =>
+        item === target ? { ...item, SyncPasswords: item.SyncPasswords === false } : item
+      )
+    );
+  };
+
+  // Only these extensions support syncing a single tenant through ExecExtensionSync.
+  const tenantSyncExtensions = ["NinjaOne", "Hudu"];
+
   const actions = [
-    {
-      label: "Sync Now",
-      icon: (
-        <SvgIcon>
-          <Sync />
-        </SvgIcon>
-      ),
-      confirmText: "Queue a NinjaOne sync for [Tenant]?",
-      customFunction: handleSyncTenant,
-    },
+    ...(tenantSyncExtensions.includes(extension?.id)
+      ? [
+          {
+            label: "Sync Now",
+            icon: (
+              <SvgIcon>
+                <CippIcons.Sync />
+              </SvgIcon>
+            ),
+            confirmText: `Queue a ${extension.name} sync for [Tenant]?`,
+            customFunction: handleSyncTenant,
+          },
+        ]
+      : []),
+    ...(supportsSyncPasswords
+      ? [
+          {
+            label: "Exclude password data (LAPS/BitLocker)",
+            icon: <CippIcons.Delete />,
+            noConfirm: true,
+            condition: (row) => row.SyncPasswords !== false,
+            customFunction: handleToggleSyncPasswords,
+          },
+          {
+            label: "Include password data",
+            icon: <CippIcons.Sync />,
+            noConfirm: true,
+            condition: (row) => row.SyncPasswords === false,
+            customFunction: handleToggleSyncPasswords,
+          },
+        ]
+      : []),
     {
       label: "Delete Mapping",
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       confirmText: "Are you sure you want to delete this mapping?",
       customFunction: handleRemoveItem,
     },
   ];
-
-  const extension = extensions.find((extension) => extension.id === router.query.id);
 
   // Memoize the removeOptions array to ensure it updates when tableData changes
   const removedTenantIds = useMemo(() => {
@@ -214,9 +250,16 @@ const CippIntegrationSettings = ({ children }) => {
 
   // isSuccess only goes false -> true once, so depending on it alone meant a refetch never
   // reached the table and server-side automap results stayed hidden until a page reload.
+  // Rows the server doesn't have yet are unsaved local automap matches; keep them.
   useEffect(() => {
     if (mappings.isSuccess) {
-      setTableData(mappings.data.Mappings ?? []);
+      const serverRows = mappings.data.Mappings ?? [];
+      setTableData((prev) => [
+        ...serverRows,
+        ...(Array.isArray(prev) ? prev : []).filter(
+          (row) => !serverRows.some((server) => server.TenantId === row.TenantId)
+        ),
+      ]);
     }
   }, [mappings.isSuccess, mappings.data]);
 
@@ -256,7 +299,7 @@ const CippIntegrationSettings = ({ children }) => {
                       }
                     >
                       <SvgIcon>
-                        <Sync />
+                        <CippIcons.Sync />
                       </SvgIcon>
                     </IconButton>
                   </Tooltip>
@@ -265,7 +308,7 @@ const CippIntegrationSettings = ({ children }) => {
               <Grid>
                 <Box sx={{ my: "auto" }}>
                   <SvgIcon>
-                    <SyncAlt />
+                    <CippIcons.SyncAlt />
                   </SvgIcon>
                 </Box>
               </Grid>
@@ -293,7 +336,7 @@ const CippIntegrationSettings = ({ children }) => {
                   <Tooltip title={`Refresh ${extension.name} companies`}>
                     <IconButton size="small" onClick={() => mappings.refetch()}>
                       <SvgIcon>
-                        <Sync />
+                        <CippIcons.Sync />
                       </SvgIcon>
                     </IconButton>
                   </Tooltip>
@@ -304,14 +347,14 @@ const CippIntegrationSettings = ({ children }) => {
                   <Tooltip title="Add Mapping">
                     <Button size="small" onClick={() => handleAddItem()} variant="contained">
                       <SvgIcon>
-                        <PlusSmallIcon />
+                        <CippIcons.PlusSmallIcon />
                       </SvgIcon>
                     </Button>
                   </Tooltip>
                   <Tooltip title="Automap Companies">
                     <Button size="small" onClick={() => handleAutoMap()} variant="contained">
                       <SvgIcon>
-                        <SparklesIcon />
+                        <CippIcons.SparklesIcon />
                       </SvgIcon>
                     </Button>
                   </Tooltip>
@@ -324,7 +367,7 @@ const CippIntegrationSettings = ({ children }) => {
                       variant="contained"
                     >
                       <SvgIcon>
-                        <Sync />
+                        <CippIcons.Sync />
                       </SvgIcon>
                     </Button>
                   </Tooltip>
@@ -339,7 +382,13 @@ const CippIntegrationSettings = ({ children }) => {
                 reportTitle={`${extension.id}-tenant-map`}
                 data={tableData}
                 simple={false}
-                simpleColumns={["IntegrationName", "Tenant", "TenantDomain", "TenantId"]}
+                simpleColumns={[
+                  "IntegrationName",
+                  "Tenant",
+                  ...(supportsSyncPasswords ? ["SyncPasswords"] : []),
+                  "TenantDomain",
+                  "TenantId",
+                ]}
                 isFetching={mappings.isFetching}
                 refreshFunction={() => mappings.refetch()}
               />

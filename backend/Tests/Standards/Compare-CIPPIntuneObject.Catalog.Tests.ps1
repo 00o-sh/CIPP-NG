@@ -34,11 +34,11 @@ BeforeAll {
     function Set-FakeCollection {
         param([string]$ToggleLabel = 'Toggle Setting', [string]$OnLabel = 'On')
         $Collection = @(
-            @{ id = 'setting_toggle'; displayName = $ToggleLabel; description = 'x' * 200
+            @{ id = 'setting_toggle'; displayName = $ToggleLabel; description = 'x' * 200; categoryName = 'Defender'
                 options = @(@{ id = 'setting_toggle_0'; displayName = 'Off' }, @{ id = 'setting_toggle_1'; displayName = $OnLabel })
             }
             @{ id = 'setting_plain'; displayName = 'Plain Setting'; helpText = 'y' * 200 }
-            @{ id = 'setting_multi'; displayName = 'Multi Setting'
+            @{ id = 'setting_multi'; displayName = 'Multi Setting'; categoryName = 'Defender'
                 options = @(@{ id = 'setting_multi_a'; displayName = 'Alpha' }, @{ id = 'setting_multi_b'; displayName = 'Bravo' })
             }
         )
@@ -82,6 +82,13 @@ Describe 'Get-CIPPIntuneDefinitionIndex' {
         $Index = Get-CIPPIntuneDefinitionIndex
         $Index['setting_toggle'].options['setting_toggle_1'] | Should -Be 'On'
         $Index['setting_toggle'].options['setting_toggle_0'] | Should -Be 'Off'
+    }
+
+    It 'projects categoryName with one shared string per category' {
+        $Index = Get-CIPPIntuneDefinitionIndex
+        $Index['setting_toggle'].categoryName | Should -Be 'Defender'
+        [object]::ReferenceEquals($Index['setting_toggle'].categoryName, $Index['setting_multi'].categoryName) | Should -BeTrue
+        $Index['setting_plain'].categoryName | Should -BeNullOrEmpty
     }
 
     It 'leaves options null for definitions that carry none' {
@@ -179,6 +186,51 @@ Describe 'Compare-CIPPIntuneObject -CompareType Catalog' {
         $Result[0].Property | Should -Be 'Plain Setting'
         $Result[0].ExpectedValue | Should -Be '300'
         $Result[0].ReceivedValue | Should -BeNullOrEmpty
+    }
+
+    Context 'simple values that PowerShell treats as false' {
+        BeforeAll {
+            # From JSON, the shape callers pass. A $null ValueJson leaves the setting out of the policy.
+            function New-SimplePolicyFromJson {
+                param($ValueJson)
+                $Settings = if ($null -ne $ValueJson) {
+                    '{"settingInstance":{"@odata.type":"#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance","settingDefinitionId":"setting_plain","simpleSettingValue":' + $ValueJson + '}}'
+                }
+                '{"settings":[' + $Settings + ']}' | ConvertFrom-Json
+            }
+        }
+
+        It 'shows <Name> on one row' -ForEach @(
+            @{ Name = 'an expected 0 against 30'; Ref = '{"value":0}'; Diff = '{"value":30}'; Row = '[0,30]' }
+            @{ Name = 'a current 0 against 30'; Ref = '{"value":30}'; Diff = '{"value":0}'; Row = '[30,0]' }
+            @{ Name = 'an expected 0 against a missing setting'; Ref = '{"value":0}'; Diff = $null; Row = '[0,null]' }
+            @{ Name = 'a current 0 against a missing setting'; Ref = $null; Diff = '{"value":0}'; Row = '[null,0]' }
+            @{ Name = 'an expected false against true'; Ref = '{"value":false}'; Diff = '{"value":true}'; Row = '[false,true]' }
+            @{ Name = 'a current false against true'; Ref = '{"value":true}'; Diff = '{"value":false}'; Row = '[true,false]' }
+        ) {
+            $Result = @(Compare-CIPPIntuneObject -ReferenceObject (New-SimplePolicyFromJson $Ref) -DifferenceObject (New-SimplePolicyFromJson $Diff) -CompareType 'Catalog')
+            $Result.Count | Should -Be 1
+            $Result[0].Property | Should -Be 'Plain Setting'
+            # Compared as JSON because -Be treats 0 and $false as equal.
+            ConvertTo-Json -Compress -InputObject @($Result[0].ExpectedValue, $Result[0].ReceivedValue) | Should -Be $Row
+        }
+
+        # Intune can return a blank text field with no value at all, so blank and unset must keep matching.
+        It 'reports no drift for <Name>' -ForEach @(
+            @{ Name = '0 on both sides'; Ref = '{"value":0}'; Diff = '{"value":0}' }
+            @{ Name = 'false on both sides'; Ref = '{"value":false}'; Diff = '{"value":false}' }
+            @{ Name = 'a blank string on both sides'; Ref = '{"value":""}'; Diff = '{"value":""}' }
+            @{ Name = 'a blank string against an unset value'; Ref = '{"value":""}'; Diff = '{"@odata.type":"#microsoft.graph.deviceManagementConfigurationStringSettingValue"}' }
+            @{ Name = 'an unset value against a blank string'; Ref = '{"value":null}'; Diff = '{"value":""}' }
+        ) {
+            Compare-CIPPIntuneObject -ReferenceObject (New-SimplePolicyFromJson $Ref) -DifferenceObject (New-SimplePolicyFromJson $Diff) -CompareType 'Catalog' | Should -BeNullOrEmpty
+        }
+
+        It 'still reports a blank string against a missing setting as unresolved' {
+            $Result = @(Compare-CIPPIntuneObject -ReferenceObject (New-SimplePolicyFromJson '{"value":""}') -DifferenceObject (New-SimplePolicyFromJson $null) -CompareType 'Catalog')
+            $Result.Count | Should -Be 1
+            $Result[0].ExpectedValue | Should -Be 'This setting could not be resolved'
+        }
     }
 
     It 'does not reparse the collection once it is cached' {

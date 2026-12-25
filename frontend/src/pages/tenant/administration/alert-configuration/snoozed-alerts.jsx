@@ -1,8 +1,8 @@
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
 import { TabbedLayout } from '../../../../layouts/TabbedLayout'
 import tabOptions from './tabOptions.json'
-import { Delete } from '@mui/icons-material'
 
 const Page = () => {
   const actions = [
@@ -14,10 +14,10 @@ const Page = () => {
         PartitionKey: 'PartitionKey',
         RowKey: 'RowKey',
       },
-      icon: <Delete />,
-      relatedQueryKeys: 'ListSnoozedAlerts',
+      icon: <CippIcons.Delete />,
+      relatedQueryKeys: ['ListSnoozedAlerts', 'ListAlertHistory'],
       confirmText:
-        'Are you sure you want to remove this snooze? The alert will fire again on the next run.',
+        'Are you sure you want to remove this snooze? The alert returns to open now and notifies again on its next run.',
       multiPost: false,
     },
   ]
@@ -36,6 +36,8 @@ const Page = () => {
         'SnoozedBy',
         'Status',
         'RemainingDays',
+        'UntilResolved',
+        'KeepVisible',
       ]}
       queryKey="ListSnoozedAlerts"
     />
@@ -43,7 +45,7 @@ const Page = () => {
 }
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 )

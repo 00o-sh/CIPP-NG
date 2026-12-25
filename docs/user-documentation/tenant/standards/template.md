@@ -147,6 +147,10 @@ For each standard, set the automatic remediation toggle if you want the change r
 {% hint style="info" %}
 On the Conditional Access Template standard, **What state should we deploy this template in?** takes precedence over the state saved in the template itself, the same as it does in a standards template. Choose **Do not change state** to deploy whatever state the template defines.
 {% endhint %}
+
+{% hint style="info" %}
+**Only create missing named locations** on the Conditional Access Template standards creates any named location the template needs that the tenant does not have, and links the policy to it. An existing named location of the same name is linked as it is and never changed, so IP ranges or countries edited in the tenant are kept and are not reported as drift.
+{% endhint %}
 {% endstep %}
 
 {% step %}
@@ -155,6 +159,19 @@ On the Conditional Access Template standard, **What state should we deploy this 
 Once every standard shows as configured, click **Save Template** at the top of the page. The template is evaluated every twelve hours from then on.
 {% endstep %}
 {% endstepper %}
+
+## GitHub Sync
+
+A template imported from a GitHub repository, or saved to one, shows a chip under the page title naming that repository. It reads **Synced from** the repository while the template matches the copy there, and **Modified since last push to** the repository once it holds changes the repository does not. Selecting the chip opens the template's file on GitHub. A copy opened with **Clone & Edit Template** carries no chip.
+
+Saving a synced template adds these fields to the confirmation.
+
+| Field          | Description                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Save to GitHub | Pushes the template to the repository it came from as part of the save. Offered only when you can push to that repository. |
+| Commit Message | The commit message for the push. Appears once **Save to GitHub** is on, and is then required.                              |
+
+Saving without pushing keeps your changes in CIPP only, and the repository copy stays out of date until you push it. Where you cannot push to the repository, the next sync replaces your changes if the file changes upstream. To keep a copy that upstream never touches, use **Clone & Edit Template** on the [README.md](alignment/templates/README.md "mention") page.
 
 ## Finding Standards
 

@@ -1,27 +1,38 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "./tabOptions.json";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import {
-  Block,
-  Check,
-  Delete,
-  MenuBook,
-  Visibility,
-  Edit,
-  VerifiedUser,
-} from "@mui/icons-material";
 import { Box } from "@mui/material";
 import CippJsonView from "../../../../components/CippFormPages/CippJSONView";
 import { CippCADeployDrawer } from "../../../../components/CippComponents/CippCADeployDrawer";
 import { CippApiLogsDrawer } from "../../../../components/CippComponents/CippApiLogsDrawer";
+import { CippCAPolicyCoverageDrawer } from "../../../../components/CippComponents/CippCAPolicyCoverageDrawer";
+import { CippCAPolicyImpactDrawer } from "../../../../components/CippComponents/CippCAPolicyImpactDrawer";
 import { PermissionButton } from "../../../../utils/permissions";
 import { useSettings } from "../../../../hooks/use-settings.js";
+import { TEMPLATE_CAPTURE_FIELDS } from "../../../../components/CippComponents/CippIntunePolicyActions";
+import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
 
 // Page Component
 const Page = () => {
   const pageTitle = "Conditional Access";
-  const apiUrl = "/api/ListConditionalAccessPolicies";
   const cardButtonPermissions = ["Tenant.ConditionalAccess.ReadWrite"];
   const tenant = useSettings().currentTenant;
+
+  const reportDB = useCippReportDB({
+    apiUrl: "/api/ListConditionalAccessPolicies",
+    queryKey: "Conditional Access Policies",
+    cacheName: "ConditionalAccessPolicies",
+    syncTitle: "Sync Conditional Access Policies Report",
+    apiData: { manualPagination: true },
+    allowToggle: true,
+    defaultCached: false,
+    allowAllTenantsLive: true,
+    allowAllTenantSync: true,
+    serverPagination: true,
+    cacheColumns: [],
+  });
 
   // Actions configuration
   const actions = [
@@ -29,9 +40,47 @@ const Page = () => {
       label: "Edit Policy",
       link: "/tenant/conditional/list-policies/edit?id=[id]",
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: "info",
       hideBulk: true,
+    },
+    {
+      label: "View identity coverage",
+      icon: <CippIcons.People />,
+      color: "info",
+      hideBulk: true,
+      multiPost: false,
+      customComponent: (row, { drawerVisible, setDrawerVisible }) => {
+        const policy = Array.isArray(row) ? row[0] : row;
+        return (
+          <CippCAPolicyCoverageDrawer
+            policyId={policy?.id}
+            policyName={policy?.displayName}
+            tenantFilter={policy?.Tenant || tenant}
+            visible={!!drawerVisible}
+            onClose={() => setDrawerVisible(false)}
+          />
+        );
+      },
+    },
+    {
+      label: "See usage report",
+      icon: <CippIcons.BarChart />,
+      color: "info",
+      hideBulk: true,
+      multiPost: false,
+      customComponent: (row, { drawerVisible, setDrawerVisible }) => {
+        const policy = Array.isArray(row) ? row[0] : row;
+        return (
+          <CippCAPolicyImpactDrawer
+            policyId={policy?.id}
+            policyName={policy?.displayName}
+            tenantFilter={policy?.Tenant || tenant}
+            visible={!!drawerVisible}
+            onClose={() => setDrawerVisible(false)}
+          />
+        );
+      },
     },
     {
       label: "Create template based on policy",
@@ -45,8 +94,48 @@ const Page = () => {
       },
       hideBulk: true,
       confirmText: `Are you sure you want to create a template based on "[displayName]"?`,
-      icon: <MenuBook />,
+      fields: TEMPLATE_CAPTURE_FIELDS,
+      icon: <CippIcons.Book />,
       color: "info",
+    },
+    {
+      label: "Duplicate Policy",
+      type: "POST",
+      url: "/api/AddCAPolicyClone",
+      data: {
+        ID: "id",
+      },
+      multiPost: false,
+      hideBulk: true,
+      icon: <CippIcons.DocumentDuplicateIcon />,
+      color: "info",
+      fields: [
+        {
+          type: "textField",
+          name: "newDisplayName",
+          label: "New Display Name",
+          validators: { required: "Please enter a name for the duplicated policy" },
+        },
+        {
+          type: "autoComplete",
+          name: "state",
+          label: "State",
+          multiple: false,
+          creatable: false,
+          options: [
+            { label: "Disabled", value: "disabled" },
+            { label: "Report-only", value: "enabledForReportingButNotEnforced" },
+            { label: "Enabled", value: "enabled" },
+            { label: "Same as source", value: "sameAsSource" },
+          ],
+        },
+      ],
+      defaultvalues: (row) => ({
+        newDisplayName: row?.displayName ? `${row.displayName} - Copy` : "",
+        state: { label: "Disabled", value: "disabled" },
+      }),
+      confirmText:
+        "Enter a name for the duplicated policy. The name must not match any existing policy in the tenant.",
     },
     {
       label: "Change Display Name",
@@ -56,7 +145,7 @@ const Page = () => {
         GUID: "id",
       },
       confirmText: `What do you want to change the display name of "[displayName]" to?`,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: "info",
       hideBulk: true,
       fields: [
@@ -75,7 +164,7 @@ const Page = () => {
       ],
     },
     {
-      label: "Enable policy",
+      label: "Enable Policy",
       type: "POST",
       url: "/api/EditCAPolicy",
       data: {
@@ -84,11 +173,11 @@ const Page = () => {
       },
       confirmText: `Are you sure you want to enable "[displayName]"?`,
       condition: (row) => row.state !== "enabled",
-      icon: <Check />,
+      icon: <CippIcons.Check />,
       color: "info",
     },
     {
-      label: "Disable policy",
+      label: "Disable Policy",
       type: "POST",
       url: "/api/EditCAPolicy",
       data: {
@@ -97,7 +186,7 @@ const Page = () => {
       },
       confirmText: `Are you sure you want to disable "[displayName]"?`,
       condition: (row) => row.state !== "disabled",
-      icon: <Block />,
+      icon: <CippIcons.Block />,
       color: "info",
     },
     {
@@ -110,7 +199,7 @@ const Page = () => {
       },
       confirmText: `Are you sure you want to set "[displayName]" to report only?`,
       condition: (row) => row.state !== "enabledForReportingButNotEnforced",
-      icon: <Visibility />,
+      icon: <CippIcons.EyeIcon />,
       color: "info",
     },
     {
@@ -121,18 +210,18 @@ const Page = () => {
         GUID: "id",
       },
       confirmText: `Are you sure you want to add the service provider exception to "[displayName]"?`,
-      icon: <VerifiedUser />,
+      icon: <CippIcons.VerifiedUser />,
       color: "warning",
     },
     {
-      label: "Delete policy",
+      label: "Delete Policy",
       type: "POST",
       url: "/api/RemoveCAPolicy",
       data: {
         GUID: "id",
       },
       confirmText: `Are you sure you want to delete "[displayName]"?`,
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       color: "danger",
     },
   ];
@@ -169,28 +258,40 @@ const Page = () => {
   ];
 
   return (
-    <CippTablePage
-      cardButton={
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <CippCADeployDrawer requiredPermissions={cardButtonPermissions} />
-          <CippApiLogsDrawer
-            apiFilter="Conditional|CA Policy|CATemplate|CAPolicy"
-            buttonText="View Logs"
-            title="Conditional Access Logs"
-            PermissionButton={PermissionButton}
-            tenantFilter={tenant}
-          />
-        </Box>
-      }
-      title={pageTitle}
-      apiUrl={apiUrl}
-      apiDataKey="Results"
-      actions={actions}
-      offCanvas={offCanvas}
-      simpleColumns={simpleColumns}
-    />
+    <>
+      <CippTablePage
+        cardButton={
+          <Box sx={{ display: "flex", gap: 1 }}>
+            <CippCADeployDrawer requiredPermissions={cardButtonPermissions} />
+            <CippApiLogsDrawer
+              apiFilter="Conditional|CA Policy|CATemplate|CAPolicy"
+              buttonText="View Logs"
+              title="Conditional Access Logs"
+              PermissionButton={PermissionButton}
+              tenantFilter={tenant}
+            />
+          </Box>
+        }
+        title={pageTitle}
+        dataSourceControls={reportDB.controls}
+        apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey="Results"
+        queryKey={reportDB.resolvedQueryKey}
+        actions={actions}
+        offCanvas={offCanvas}
+        simpleColumns={simpleColumns}
+      />
+      {reportDB.syncDialog}
+    </>
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
+;
 export default Page;

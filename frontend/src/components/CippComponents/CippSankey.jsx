@@ -22,7 +22,8 @@ export const CippSankey = ({ data, onNodeClick, onLinkClick }) => {
   // resolves dark/light from the OS preference, so checking the setting for "dark" said
   // light while the page was dark — and a "multiply" blend over a dark card composites the
   // link ribbons to black.
-  const isDark = useTheme().palette.mode === "dark";
+  const muiTheme = useTheme();
+  const isDark = muiTheme.palette.mode === "dark";
   // A sankey is three columns of nodes plus their labels. At desktop widths the labels sit
   // horizontally inside an 18px-thick node and still read. On a ~350px card they cannot: a
   // node carrying a handful of users is a couple of pixels tall, and its label — rotated or
@@ -30,23 +31,39 @@ export const CippSankey = ({ data, onNodeClick, onLinkClick }) => {
   // into an unreadable smear. Below md the chart drops its labels and names the nodes in a
   // legend underneath, where there is room to read them and a real tap target per node.
   const isMobile = useIsMobileLayout();
-  const legend = useMemo(() => (isMobile ? nodeTotals(data) : []), [isMobile, data]);
+  // A zero-value link still draws its target as a labelled, zero-height node, so a bucket with
+  // nobody in it looked populated. Drop empty links and the nodes they leave unconnected.
+  const chartData = useMemo(() => {
+    const links = (data?.links ?? []).filter((link) => link.value > 0);
+    const used = new Set(links.flatMap((link) => [link.source, link.target]));
+    return { nodes: (data?.nodes ?? []).filter((node) => used.has(node.id)), links };
+  }, [data]);
+  const legend = useMemo(() => (isMobile ? nodeTotals(chartData) : []), [isMobile, chartData]);
+
+  const tooltipStyle = {
+    background: isDark ? "rgba(33, 33, 33, 0.95)" : "rgba(255, 255, 255, 0.95)",
+    color: isDark ? "#ffffff" : "#000000",
+    border: isDark ? "1px solid #555" : "1px solid #ccc",
+    borderRadius: "4px",
+    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.15)",
+    fontSize: "12px",
+    padding: "8px 12px",
+  };
 
   const theme = {
-    tooltip: {
-      container: {
-        background: isDark ? "rgba(33, 33, 33, 0.95)" : "rgba(255, 255, 255, 0.95)",
-        color: isDark ? "#ffffff" : "#000000",
-        border: isDark ? "1px solid #555" : "1px solid #ccc",
-        borderRadius: "4px",
-        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.15)",
-        fontSize: "12px",
-        padding: "8px 12px",
-      },
-    },
+    tooltip: { container: tooltipStyle },
     labels: {
       text: {
         fontSize: isMobile ? 9 : 12,
+        // A label sits on whichever band it belongs to, and those run from bright green to
+        // deep blue, so no single ink contrasts with all of them. A halo in the card colour
+        // separates the glyphs from the band underneath.
+        ...(isDark && {
+          stroke: muiTheme.palette.background.paper,
+          strokeWidth: 3,
+          paintOrder: "stroke",
+          strokeLinejoin: "round",
+        }),
       },
     },
   };
@@ -65,7 +82,7 @@ export const CippSankey = ({ data, onNodeClick, onLinkClick }) => {
     >
       <div style={{ flex: 1, minHeight: 0 }}>
         <ResponsiveSankey
-          data={data}
+          data={chartData}
           theme={theme}
           margin={
             isMobile
@@ -105,6 +122,12 @@ export const CippSankey = ({ data, onNodeClick, onLinkClick }) => {
           legends={[]}
           valueFormat={(value) => `${value}`}
           isInteractive={true}
+          // nivo's default node tooltip shows only the name.
+          nodeTooltip={({ node }) => (
+            <div style={tooltipStyle}>
+              <strong>{node.label ?? node.id}</strong>: {node.value}
+            </div>
+          )}
           onClick={(node, event) => {
             if (onNodeClick && node.id) {
               onNodeClick(node);

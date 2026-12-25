@@ -1,10 +1,9 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
 import { Button } from "@mui/material";
 import { Stack } from "@mui/system";
-import { Delete, GroupAdd } from "@mui/icons-material";
 import Link from "next/link";
-import { Edit } from "@mui/icons-material";
 import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
 
 const Page = () => {
@@ -17,22 +16,30 @@ const Page = () => {
     syncTitle: "Sync Teams Report",
     allowToggle: true,
     defaultCached: false,
+    serverPagination: true,
   });
 
   const actions = [
+    {
+      label: "View Team",
+      link: "/identity/administration/groups/group/team?groupId=[id]",
+      multiPost: false,
+      color: "info",
+      icon: <CippIcons.EyeIcon />,
+    },
     {
       label: "Edit Group",
       link: "/identity/administration/groups/edit?groupId=[id]&groupType=Microsoft 365",
       pinned: true,
       multiPost: false,
       color: "warning",
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
     },
     {
       label: "Delete Team",
       type: "POST",
       url: "/api/ExecGroupsDelete",
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       data: {
         ID: "id",
         GroupType: "!Microsoft 365",
@@ -48,6 +55,8 @@ const Page = () => {
       <CippTablePage
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={actions}
         simpleColumns={[
@@ -62,7 +71,7 @@ const Page = () => {
           <Stack direction="row" spacing={1} sx={{
             alignItems: "center"
           }}>
-            <Button component={Link} href="/teams-share/teams/list-team/add" startIcon={<GroupAdd />}>
+            <Button component={Link} href="/teams-share/teams/list-team/add" startIcon={<CippIcons.GroupAdd />}>
               Add Team
             </Button>
           </Stack>
@@ -74,6 +83,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

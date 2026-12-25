@@ -1,10 +1,4 @@
-import {
-  Autorenew,
-  HourglassBottom,
-  MoreTime,
-  PersonRemove,
-  SwapHoriz,
-} from '@mui/icons-material'
+import { CippIcons } from '../../utils/icon-registry'
 import { usePermissions } from '../../hooks/use-permissions'
 
 const GLOBAL_ADMIN_TEMPLATE_ID = '62e90394-69f5-4237-9190-012177145e10'
@@ -30,7 +24,7 @@ const globalAdminPhrase = (rowOrRows) => {
   return isGlobalAdmin(rowOrRows) ? principalLabel(rowOrRows) : null
 }
 
-const justificationField = {
+export const justificationField = {
   type: 'textField',
   name: 'Justification',
   label: 'Justification (recorded on the PIM request and in the logbook)',
@@ -53,7 +47,7 @@ const eligibilityDurationField = {
   validators: { required: 'Select how long the eligibility lasts' },
 }
 
-const activeDurationField = {
+export const activeDurationField = {
   type: 'autoComplete',
   name: 'Duration',
   label: 'Active for',
@@ -72,7 +66,7 @@ const activeDurationField = {
   validators: { required: 'Select how long the assignment stays active' },
 }
 
-const customEndField = {
+export const customEndField = {
   type: 'datePicker',
   name: 'EndDateTime',
   label: 'Active until',
@@ -96,9 +90,11 @@ const baseData = {
  * Shared by the Role Assignments page and the user view's Admin Roles card, so both surfaces
  * offer exactly the same secure-direction set: convert permanent -> eligible, grant a time-bound
  * active assignment, extend/renew, remove. Nothing here can create a permanent assignment.
+ * removalOnly returns just the two removal actions, for pages that only take access away.
  */
 export const useCippRoleAssignmentActions = ({
   relatedQueryKeys = ['ListRoleAssignments*'],
+  removalOnly = false,
 } = {}) => {
   const { checkPermissions } = usePermissions()
   const canWriteRole = checkPermissions(['Identity.Role.ReadWrite'])
@@ -108,11 +104,11 @@ export const useCippRoleAssignmentActions = ({
     TimeZone: `!${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
   }
 
-  return [
+  const changeActions = [
     {
       label: 'Convert to eligible',
       type: 'POST',
-      icon: <SwapHoriz />,
+      icon: <CippIcons.SwapHoriz />,
       url: '/api/ExecPIMRoleAssignment',
       data: { ...baseData, ...timeZoneData, Action: '!ConvertToEligible' },
       fields: [eligibilityDurationField, justificationField],
@@ -130,7 +126,7 @@ export const useCippRoleAssignmentActions = ({
     {
       label: 'Grant time-bound active assignment',
       type: 'POST',
-      icon: <HourglassBottom />,
+      icon: <CippIcons.HourglassBottom />,
       url: '/api/ExecPIMRoleAssignment',
       data: { ...baseData, ...timeZoneData, Action: '!GrantActive' },
       fields: [activeDurationField, customEndField, justificationField],
@@ -147,7 +143,7 @@ export const useCippRoleAssignmentActions = ({
     {
       label: 'Extend',
       type: 'POST',
-      icon: <MoreTime />,
+      icon: <CippIcons.MoreTime />,
       url: '/api/ExecPIMRoleAssignment',
       data: { ...baseData, ...timeZoneData, Action: '!Extend' },
       fields: [activeDurationField, customEndField, justificationField],
@@ -165,7 +161,7 @@ export const useCippRoleAssignmentActions = ({
     {
       label: 'Renew',
       type: 'POST',
-      icon: <Autorenew />,
+      icon: <CippIcons.Autorenew />,
       url: '/api/ExecPIMRoleAssignment',
       data: { ...baseData, ...timeZoneData, Action: '!Renew' },
       fields: [activeDurationField, customEndField, justificationField],
@@ -181,10 +177,13 @@ export const useCippRoleAssignmentActions = ({
         new Date(row.EndDateTime) < new Date() &&
         isDirect(row),
     },
+  ]
+
+  const removalActions = [
     {
       label: 'Remove assignment',
       type: 'POST',
-      icon: <PersonRemove />,
+      icon: <CippIcons.PersonRemove />,
       url: '/api/ExecPIMRoleAssignment',
       data: { ...baseData, ...timeZoneData, Action: '!Remove' },
       fields: [justificationField],
@@ -193,13 +192,15 @@ export const useCippRoleAssignmentActions = ({
       confirmPhrase: globalAdminPhrase,
       relatedQueryKeys,
       condition: (row) => canWriteRole && row?.PIMCapable && isDirect(row),
+      // Exactly one of the two removal actions is shown per row; condition stays for bulk.
+      hideCondition: (row) => row?.PIMCapable === false,
     },
     {
       // Tenants without Entra ID P2 have no PIM API; removal goes through the directoryRoles
       // member endpoint the Roles page has always used.
       label: 'Remove assignment',
       type: 'POST',
-      icon: <PersonRemove />,
+      icon: <CippIcons.PersonRemove />,
       url: '/api/ExecRemoveAdminRole',
       customDataformatter: (row) => {
         const rows = Array.isArray(row) ? row : [row]
@@ -225,6 +226,9 @@ export const useCippRoleAssignmentActions = ({
       relatedQueryKeys: [...relatedQueryKeys, 'ListRoles*'],
       condition: (row) =>
         canWriteRole && row?.PIMCapable === false && isDirect(row),
+      hideCondition: (row) => row?.PIMCapable !== false,
     },
   ]
+
+  return removalOnly ? removalActions : [...changeActions, ...removalActions]
 }

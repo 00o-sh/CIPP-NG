@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { PersonAdd, PlayArrow, Assignment, Done } from "@mui/icons-material";
 
 const Page = () => {
   const pageTitle = "Defender Alerts";
@@ -10,46 +10,44 @@ const Page = () => {
     {
       label: "Assign to self",
       type: "POST",
-      icon: <PersonAdd />,
+      icon: <CippIcons.PersonAdd />,
       url: "/api/ExecSetMdoAlert",
       data: {
         GUID: "id",
+        AssignToSelf: true,
       },
       confirmText: "Are you sure you want to assign this incident to yourself?",
     },
     {
       label: "Set status to active",
       type: "POST",
-      icon: <PlayArrow />,
+      icon: <CippIcons.PlayArrow />,
       url: "/api/ExecSetMdoAlert",
       data: {
         GUID: "id",
         Status: "!active",
-        Assigned: "assignedTo",
       },
       confirmText: "Are you sure you want to set the status to active?",
     },
     {
       label: "Set status to in progress",
       type: "POST",
-      icon: <Assignment />,
+      icon: <CippIcons.Assignment />,
       url: "/api/ExecSetMdoAlert",
       data: {
         GUID: "id",
         Status: "!inProgress",
-        Assigned: "assignedTo",
       },
       confirmText: "Are you sure you want to set the status to in progress?",
     },
     {
       label: "Set status to resolved",
       type: "POST",
-      icon: <Done />,
+      icon: <CippIcons.Done />,
       url: "/api/ExecSetMdoAlert",
       data: {
         GUID: "id",
         Status: "!resolved",
-        Assigned: "assignedTo",
       },
       confirmText: "Are you sure you want to set the status to resolved?",
     },
@@ -117,6 +115,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

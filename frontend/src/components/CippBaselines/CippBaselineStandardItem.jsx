@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import {
   Accordion,
   AccordionDetails,
@@ -8,12 +9,13 @@ import {
   Chip,
   Divider,
   IconButton,
+  Menu,
+  MenuItem,
   Stack,
   Tooltip,
   Typography,
 } from '@mui/material'
 import { Grid } from '@mui/system'
-import { AutoFixHigh, Delete, ExpandMore } from '@mui/icons-material'
 import { useWatch } from 'react-hook-form'
 import CippFormComponent from '../CippComponents/CippFormComponent'
 import CippBaselineStandardSettings from './CippBaselineStandardSettings'
@@ -61,6 +63,28 @@ export const renderExpectedValue = (template, values) => {
   return template
 }
 
+// Adds a copy of one standard to another stage; the source stays. A multi-instance
+// standard gets a fresh instance id, a single-instance one keeps its name (a later stage
+// reconfigures it, as the engine expects).
+export const copyStandardToStage = (stages, targetIndex, instanceKey, config, multiple) => {
+  const baseName = instanceKey.split('#')[0]
+  const copyKey = multiple
+    ? `${baseName}#${globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10)}`
+    : instanceKey
+  return stages.map((stage, index) =>
+    index === targetIndex
+      ? {
+          ...stage,
+          standards: [...stage.standards, copyKey],
+          standardConfigs: {
+            ...stage.standardConfigs,
+            [copyKey]: { ...config, instance: copyKey },
+          },
+        }
+      : stage
+  )
+}
+
 // One standard inside a stage: summary row with state chips, details with the standard's
 // configurable variables (from the V3 definition), the per-delta action posture, and a live
 // preview of the expected value the engine will enforce.
@@ -70,9 +94,18 @@ export const CippBaselineStandardItem = ({
   expanded,
   onToggle,
   onRemove,
+  onAddInstance,
+  onMove,
+  onCopy,
+  moveTargets = [],
+  // { onOpen(instanceKey, mode), blockedReason } when the standard can go to another saved baseline.
+  otherBaseline,
   instanceId,
   savedConfig,
+  // The baseline's scheduled runs are off, so a fix only happens when someone runs it.
+  manualRunsOnly = false,
 }) => {
+  const [moveAnchor, setMoveAnchor] = useState(null)
   // Multi-instance standards use 'Name#<id>' keys so each instance keeps its own config.
   // Legacy keys were positional counters; new ones are opaque ids - only number the
   // legacy ones, the id itself means nothing to a user.
@@ -100,11 +133,17 @@ export const CippBaselineStandardItem = ({
   // The license catalog loads as an async chunk; this re-renders once it lands so
   // the required-license chip shows friendly names instead of service plan codes.
   useM365Licenses()
-  const requiredLicenseNames = [
-    ...new Set(
-      (standard.requiredCapabilities ?? []).map(getServicePlanFriendlyName)
-    ),
-  ]
+  // Nested requiredCapabilities are AND-ed groups of any-of plans.
+  const requiredCapabilities = standard.requiredCapabilities ?? []
+  const requiredLicenseGroups = (
+    requiredCapabilities.some(Array.isArray)
+      ? requiredCapabilities
+      : [requiredCapabilities]
+  )
+    .map((group) =>
+      [...new Set(group.map(getServicePlanFriendlyName))].join(' or ')
+    )
+    .filter(Boolean)
 
   // Seed the action posture: saved configuration (editing an existing baseline) wins,
   // then the defaults for a freshly added standard - report only, never auto-remediate,
@@ -129,13 +168,25 @@ export const CippBaselineStandardItem = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldBase, savedConfig])
 
-  const remediateEnabled = watched?.remediateEnabled ?? false
+  // A saved flag on a standard with nothing to run is ignored, as the engine ignores it.
+  const canRemediate = Boolean(standard.remediate || standard.package)
+  const remediateEnabled = canRemediate && (watched?.remediateEnabled ?? false)
   const alertEnabled = watched?.alertEnabled ?? true
   const alertOnRemediate = watched?.alertOnRemediate ?? false
-  const renderedExpected = renderExpectedValue(
-    standard.expected,
-    watched?.variables
-  )
+  // A blank value previews as its default, as the engine runs it.
+  const renderedExpected = renderExpectedValue(standard.expected, {
+    ...watched?.variables,
+    ...Object.fromEntries(
+      Object.entries(standard.variables ?? {}).flatMap(([key, definition]) => {
+        const value = watched?.variables?.[key]
+        const fallback = definition.default ?? definition.recommended
+        const blank = value === undefined || value === null || value === ''
+        return blank && definition.omitWhenBlank !== true && fallback !== undefined
+          ? [[key, fallback]]
+          : []
+      })
+    ),
+  })
 
   const recommendedEntries = variableEntries.filter(
     ([, definition]) =>
@@ -165,7 +216,7 @@ export const CippBaselineStandardItem = ({
         transition: { unmountOnExit: true }
       }}
     >
-      <AccordionSummary expandIcon={<ExpandMore />}>
+      <AccordionSummary expandIcon={<CippIcons.ExpandMore />}>
         <Stack
           direction="row"
           spacing={2}
@@ -202,15 +253,23 @@ export const CippBaselineStandardItem = ({
             <Tooltip
               title={
                 remediateEnabled
-                  ? 'Drift is corrected automatically on every run'
+                  ? manualRunsOnly
+                    ? 'Scheduled runs are off: drift is corrected only when someone runs this baseline'
+                    : 'Drift is corrected automatically on every run'
                   : 'Drift is only reported, never corrected automatically'
               }
             >
               <Chip
                 variant="outlined"
                 size="small"
-                color={remediateEnabled ? 'success' : 'default'}
-                label={remediateEnabled ? 'Auto-remediate' : 'Report only'}
+                color={remediateEnabled ? (manualRunsOnly ? 'warning' : 'success') : 'default'}
+                label={
+                  remediateEnabled
+                    ? manualRunsOnly
+                      ? 'Auto-remediate (manual runs)'
+                      : 'Auto-remediate'
+                    : 'Report only'
+                }
               />
             </Tooltip>
             <Tooltip
@@ -252,6 +311,94 @@ export const CippBaselineStandardItem = ({
                 />
               </Tooltip>
             )}
+            {standard.multiple === true && onAddInstance && (
+              <Tooltip title={`Add another ${standard.label} to this stage`}>
+                <IconButton
+                  size="small"
+                  aria-label={`Add another ${standard.label}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onAddInstance(standard.name)
+                  }}
+                >
+                  <CippIcons.Add fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {(((onMove || onCopy) && moveTargets.length > 0) || otherBaseline) && (
+              <>
+                <Tooltip title="Move or copy...">
+                  <IconButton
+                    size="small"
+                    aria-label="Move or copy"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setMoveAnchor(event.currentTarget)
+                    }}
+                  >
+                    <CippIcons.SwapHoriz fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                {/* The menu portals out but still bubbles through the summary, which would toggle the accordion. */}
+                <Menu
+                  anchorEl={moveAnchor}
+                  open={Boolean(moveAnchor)}
+                  onClose={() => setMoveAnchor(null)}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {(onMove ? moveTargets : []).map((target) => (
+                    <MenuItem
+                      key={target.index}
+                      disabled={target.disabled}
+                      onClick={() => {
+                        setMoveAnchor(null)
+                        onMove(fieldBase, target.index)
+                      }}
+                    >
+                      {target.disabled
+                        ? `${target.label} (already in this stage)`
+                        : target.label}
+                    </MenuItem>
+                  ))}
+                  {onCopy &&
+                    moveTargets.map((target) => (
+                      <MenuItem
+                        key={`copy-${target.index}`}
+                        disabled={target.disabled && standard.multiple !== true}
+                        onClick={() => {
+                          setMoveAnchor(null)
+                          onCopy(fieldBase, target.index)
+                        }}
+                      >
+                        {target.disabled && standard.multiple !== true
+                          ? `Copy to ${target.label} (already in this stage)`
+                          : `Copy to ${target.label}`}
+                      </MenuItem>
+                    ))}
+                  {otherBaseline && (onMove || onCopy) && moveTargets.length > 0 && <Divider />}
+                  {otherBaseline &&
+                    [
+                      { mode: 'move', label: 'Move to another baseline...' },
+                      { mode: 'copy', label: 'Copy to another baseline...' },
+                    ].map(({ mode, label }) => (
+                      // A disabled item ignores the pointer, so the span carries the tooltip.
+                      <Tooltip key={mode} title={otherBaseline.blockedReason ?? ''}>
+                        <span>
+                          <MenuItem
+                            disabled={Boolean(otherBaseline.blockedReason)}
+                            onClick={() => {
+                              setMoveAnchor(null)
+                              otherBaseline.onOpen(fieldBase, mode)
+                            }}
+                          >
+                            {label}
+                          </MenuItem>
+                        </span>
+                      </Tooltip>
+                    ))}
+                </Menu>
+              </>
+            )}
             <Tooltip title="Remove from this stage">
               <IconButton
                 size="small"
@@ -260,7 +407,7 @@ export const CippBaselineStandardItem = ({
                   onRemove(fieldBase)
                 }}
               >
-                <Delete fontSize="small" />
+                <CippIcons.Delete fontSize="small" />
               </IconButton>
             </Tooltip>
           </Stack>
@@ -288,15 +435,15 @@ export const CippBaselineStandardItem = ({
             {(standard.tag ?? []).map((tag) => (
               <Chip key={tag} variant="outlined" size="small" label={tag} />
             ))}
-            {requiredLicenseNames.length > 0 && (
+            {requiredLicenseGroups.length > 0 && (
               <Tooltip
-                title={`Tenants without one of these licenses are excluded from scoring for this standard (${(standard.requiredCapabilities ?? []).join(', ')})`}
+                title={`Tenants without these licenses are excluded from scoring for this standard (${requiredCapabilities.flat().join(', ')})`}
               >
                 <Chip
                   variant="outlined"
                   size="small"
                   color="warning"
-                  label={`Requires: ${requiredLicenseNames.join(' or ')}`}
+                  label={`Requires: ${requiredLicenseGroups.join(' and ')}`}
                 />
               </Tooltip>
             )}
@@ -319,7 +466,7 @@ export const CippBaselineStandardItem = ({
                   <Button
                     size="small"
                     variant="outlined"
-                    startIcon={<AutoFixHigh />}
+                    startIcon={<CippIcons.AutoFixHigh />}
                     onClick={applyRecommended}
                   >
                     Use recommended values
@@ -347,12 +494,18 @@ export const CippBaselineStandardItem = ({
           </Typography>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 4 }}>
-              <CippFormComponent
-                type="switch"
-                name={`${fieldBase}.remediateEnabled`}
-                label="Automatically fix this when the setting drifts"
-                formControl={formControl}
-              />
+              {canRemediate ? (
+                <CippFormComponent
+                  type="switch"
+                  name={`${fieldBase}.remediateEnabled`}
+                  label="Automatically fix this when the setting drifts"
+                  formControl={formControl}
+                />
+              ) : (
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  CIPP can't change this setting for you, so it only reports when the tenant drifts.
+                </Typography>
+              )}
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               <CippFormComponent

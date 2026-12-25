@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { useRouter } from 'next/router'
 import { Breadcrumbs, Divider, Link, Typography, Box, IconButton, Tooltip, useMediaQuery } from '@mui/material'
-import { History, AccountTree } from '@mui/icons-material'
 import { nativeMenuItems } from '../../layouts/config'
 import { useSettings } from '../../hooks/use-settings'
 import { CippBookmarkStar } from './CippBookmarkStar'
@@ -9,6 +9,13 @@ import { useIsMobileLayout } from '../../hooks/use-breakpoint'
 
 const MAX_HISTORY_STORAGE = 20 // Maximum number of pages to keep in history
 const MAX_BREADCRUMB_DISPLAY = 5 // Maximum number of breadcrumbs to display at once
+
+// The browser copies each crumb and separator onto its own line
+const copyOnOneLine = (event) => {
+  const text = window.getSelection().toString().trim()
+  event.clipboardData.setData('text/plain', text.split(/\s*\n\s*/).join(' '))
+  event.preventDefault()
+}
 
 /**
  * Load every tabOptions.json under pages/ at build time. Globbed rather than listed so a new
@@ -398,11 +405,15 @@ export const CippBreadcrumbNav = ({ withRail = false } = {}) => {
     if (result.length === 0 && tabOptions.length > 0) {
       const normalizedCurrentPath = currentPath.replace(/\/$/, '')
 
-      // Find matching tab option
-      const matchingTab = tabOptions.find((tab) => {
-        const normalizedTabPath = tab.path.replace(/\/$/, '')
-        return normalizedTabPath === normalizedCurrentPath
-      })
+      // Find matching tab option, or the tab this page sits under (a template's add or edit page)
+      const matchingTab =
+        tabOptions.find((tab) => {
+          const normalizedTabPath = tab.path.replace(/\/$/, '')
+          return normalizedTabPath === normalizedCurrentPath
+        }) ??
+        tabOptions
+          .filter((tab) => normalizedCurrentPath.startsWith(tab.path.replace(/\/$/, '') + '/'))
+          .sort((a, b) => b.path.length - a.path.length)[0]
 
       if (matchingTab) {
         // Find the base page in the menu and build full path to it
@@ -455,7 +466,11 @@ export const CippBreadcrumbNav = ({ withRail = false } = {}) => {
             title: matchingTab.title,
             path: matchingTab.path,
             type: 'tab',
-            query: getCleanQueryParams(router.query), // Include current query params for tab page
+            // A page under the tab keeps its own query; the tab crumb links to the plain tab
+            query:
+              matchingTab.path.replace(/\/$/, '') === normalizedCurrentPath
+                ? getCleanQueryParams(router.query)
+                : {},
           })
         }
       }
@@ -650,12 +665,13 @@ export const CippBreadcrumbNav = ({ withRail = false } = {}) => {
       >
         <Tooltip title="Switch to history mode">
           <IconButton size="small" onClick={toggleMode} sx={{ p: 0.5 }}>
-            <AccountTree fontSize="small" />
+            <CippIcons.AccountTree fontSize="small" />
           </IconButton>
         </Tooltip>
         <Breadcrumbs
           separator=">"
           aria-label="page hierarchy"
+          onCopy={copyOnOneLine}
           maxItems={mdDown ? 2 : undefined}
           itemsBeforeCollapse={mdDown ? 0 : 1}
           itemsAfterCollapse={mdDown ? 2 : 1}
@@ -769,7 +785,7 @@ export const CippBreadcrumbNav = ({ withRail = false } = {}) => {
     >
       <Tooltip title="Switch to hierarchy mode">
         <IconButton size="small" onClick={toggleMode} sx={{ p: 0.5 }}>
-          <History fontSize="small" />
+          <CippIcons.History fontSize="small" />
         </IconButton>
       </Tooltip>
       <Breadcrumbs
@@ -778,6 +794,7 @@ export const CippBreadcrumbNav = ({ withRail = false } = {}) => {
         itemsAfterCollapse={mdDown ? 2 : 1}
         separator=">"
         aria-label="navigation history"
+        onCopy={copyOnOneLine}
         sx={{
           fontSize: '0.875rem',
           minWidth: 0,

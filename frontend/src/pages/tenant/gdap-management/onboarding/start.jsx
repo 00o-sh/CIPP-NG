@@ -8,6 +8,7 @@ import {
   CardContent,
   Typography,
 } from "@mui/material";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { Layout as DashboardLayout } from "../../../../layouts/index";
 import { useForm, useWatch } from "react-hook-form";
 import CippFormComponent from "../../../../components/CippComponents/CippFormComponent";
@@ -21,10 +22,10 @@ import { getCippFormatting } from "../../../../utils/get-cipp-formatting";
 import { router } from "next/router";
 import cippDefaults from "../../../../data/CIPPDefaultGDAPRoles";
 import { WizardSteps } from "../../../../components/CippWizard/wizard-steps";
-import { ExpandMore, PlayArrow, Replay } from "@mui/icons-material";
 import CippPageCard from "../../../../components/CippCards/CippPageCard";
 import { getCippTranslation } from "../../../../utils/get-cipp-translation";
 import CippDataTableButton from "../../../../components/CippTable/CippDataTableButton";
+import { useMultiPartner } from "../../../../hooks/use-multi-partner";
 
 const Page = () => {
   const [currentRelationship, setCurrentRelationship] = useState(null);
@@ -88,6 +89,17 @@ const Page = () => {
     name: "gdapRoles",
   });
 
+  // Optional partner filter for the relationship list; empty means every partner.
+  const { hasMultiplePartners, partnerOptions } = useMultiPartner();
+  const selectedPartner = useWatch({ control: formControl.control, name: "partnerTenant" });
+  const partnerFilterId = selectedPartner?.value;
+  useEffect(() => {
+    const relationshipPartner = currentRelationship?.addedFields?.partnerTenantId;
+    if (partnerFilterId && relationshipPartner && relationshipPartner !== partnerFilterId) {
+      formControl.setValue("id", null);
+    }
+  }, [partnerFilterId]);
+
   useEffect(() => {
     if (
       relationshipList.isSuccess &&
@@ -121,6 +133,8 @@ const Page = () => {
               status: relationship?.status,
               autoExtendDuration: relationship?.autoExtendDuration,
               lastModifiedDateTime: relationship?.lastModifiedDateTime,
+              partnerTenantId: relationship?.partnerTenantId,
+              partnerIsPrimary: relationship?.partnerIsPrimary,
             },
           };
           formControl.setValue("id", formValue);
@@ -239,6 +253,7 @@ const Page = () => {
     }
     var data = {
       id: currentRelationship?.value,
+      partnerTenantId: currentRelationship?.addedFields?.partnerTenantId,
     };
     if (!currentInvite) {
       data.autoMapRoles = true;
@@ -253,6 +268,7 @@ const Page = () => {
       );
     }
 
+    data.tenantGroups = formControl.getValues("tenantGroups")?.map((group) => group.value) ?? [];
     startOnboarding.mutate({
       url: "/api/ExecOnboardTenant",
       data: data,
@@ -268,6 +284,7 @@ const Page = () => {
     var data = {
       id: currentRelationship?.value,
       retry: true,
+      partnerTenantId: currentRelationship?.addedFields?.partnerTenantId,
     };
     if (!currentInvite) {
       data.autoMapRoles = true;
@@ -282,6 +299,7 @@ const Page = () => {
       );
     }
 
+    data.tenantGroups = formControl.getValues("tenantGroups")?.map((group) => group.value) ?? [];
     startOnboarding.mutate({
       url: "/api/ExecOnboardTenant",
       data: data,
@@ -307,6 +325,17 @@ const Page = () => {
                     select a different relationship.
                   </Alert>
                 )}
+                {hasMultiplePartners && (
+                  <CippFormComponent
+                    formControl={formControl}
+                    name="partnerTenant"
+                    label="Filter relationships by Partner Tenant"
+                    type="autoComplete"
+                    options={partnerOptions}
+                    multiple={false}
+                    creatable={false}
+                  />
+                )}
                 <CippFormComponent
                   formControl={formControl}
                   name="id"
@@ -315,7 +344,8 @@ const Page = () => {
                   api={{
                     url: "/api/ListGDAPRelationships",
                     excludeTenantFilter: true,
-                    queryKey: "GDAPRelationships",
+                    // The filter is applied when the data lands, so the partner is part of the key
+                    queryKey: `GDAPRelationships-${partnerFilterId ?? "all"}`,
                     dataKey: "Results",
                     labelField: (option) =>
                       (option?.customer?.displayName ?? "Pending Invite") +
@@ -332,13 +362,17 @@ const Page = () => {
                       status: "status",
                       autoExtendDuration: "autoExtendDuration",
                       lastModifiedDateTime: "lastModifiedDateTime",
+                      partnerTenantId: "partnerTenantId",
+                      partnerIsPrimary: "partnerIsPrimary",
                     },
                     dataFilter: (data) => {
                       return data?.filter(
                         (relationship) =>
                           (relationship?.addedFields?.status === "active" ||
                             relationship?.addedFields?.status === "approvalPending") &&
-                          !relationship?.addedFields?.displayName?.startsWith("MLT_")
+                          !relationship?.addedFields?.displayName?.startsWith("MLT_") &&
+                          (!partnerFilterId ||
+                            relationship?.addedFields?.partnerTenantId === partnerFilterId)
                       );
                     },
                     showRefresh: true,
@@ -370,10 +404,26 @@ const Page = () => {
                       type="autoComplete"
                       api={{
                         url: "/api/ExecGDAPRoleTemplate",
-                        queryKey: "GDAPTemplates",
+                        queryKey: `GDAPTemplates-${currentRelationship?.addedFields?.partnerTenantId ?? ""}`,
                         dataKey: "Results",
                         labelField: (option) => option?.TemplateId,
                         valueField: "RoleMappings",
+                        // Only templates whose groups live in the relationship's partner
+                        dataFilter: (options) =>
+                          options.filter((option) => {
+                            const template = option.rawData ?? {};
+                            const relationshipPartner =
+                              currentRelationship?.addedFields?.partnerTenantId;
+                            if (!relationshipPartner) return true;
+                            const templatePartners = String(template.partnerTenantId || "")
+                              .split(",")
+                              .filter(Boolean);
+                            if (templatePartners.length === 0) {
+                              // Legacy templates belong to the primary
+                              return currentRelationship?.addedFields?.partnerIsPrimary !== false;
+                            }
+                            return templatePartners.includes(relationshipPartner);
+                          }),
                       }}
                       required={true}
                       validators={{
@@ -412,6 +462,27 @@ const Page = () => {
                   type="switch"
                   value={false}
                 />
+                <CippFormComponent
+                  formControl={formControl}
+                  name="tenantGroups"
+                  label="Add onboarded tenant to Tenant Groups"
+                  placeholder="Select the static tenant groups this tenant should be added to."
+                  type="autoComplete"
+                  multiple={true}
+                  creatable={false}
+                  api={{
+                    url: "/api/ListTenantGroups",
+                    queryKey: "AllTenantGroups",
+                    dataKey: "Results",
+                    labelField: "Name",
+                    valueField: "Id",
+                    addedField: {
+                      GroupType: "GroupType",
+                    },
+                    dataFilter: (data) =>
+                      data?.filter((group) => group?.addedFields?.GroupType !== "dynamic"),
+                  }}
+                />
                 {currentRelationship?.value && (
                   <>
                     {currentRelationship?.addedFields?.accessDetails?.unifiedRoles.some(
@@ -444,7 +515,7 @@ const Page = () => {
                         <Alert severity="success">All roles are mapped correctly</Alert>
                       )}
                     <Accordion variant="outlined" defaultExpanded={true}>
-                      <AccordionSummary expandIcon={<ExpandMore />}>
+                      <AccordionSummary expandIcon={<CippIcons.ExpandMore />}>
                         <Typography variant="h6">Current Relationship Details</Typography>
                       </AccordionSummary>
                       <AccordionDetails>
@@ -563,7 +634,7 @@ const Page = () => {
                   formControl.trigger();
                   handleRetry();
                 }}
-                startIcon={<Replay />}
+                startIcon={<CippIcons.Replay />}
                 disabled={!formControl.formState.isValid || currentOnboarding?.Status === "running"}
               >
                 Retry
@@ -575,7 +646,7 @@ const Page = () => {
                 formControl.trigger();
                 handleSubmit();
               }}
-              startIcon={<PlayArrow />}
+              startIcon={<CippIcons.PlayArrow />}
               disabled={
                 !formControl.formState.isValid ||
                 currentOnboarding?.Status === "succeeded" ||
@@ -593,6 +664,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

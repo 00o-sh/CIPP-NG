@@ -7,17 +7,16 @@ import CippFormComponent from "../../../../components/CippComponents/CippFormCom
 import { useSettings } from "../../../../hooks/use-settings";
 import { CippFormDomainSelector } from "../../../../components/CippComponents/CippFormDomainSelector";
 
-const AddContact = () => {
+const AddSharedMailbox = () => {
   const tenantDomain = useSettings().currentTenant;
 
   const formControl = useForm({
     mode: "onChange",
     defaultValues: {
       displayName: "",
-      firstName: "",
-      lastName: "",
-      email: "",
-      hidefromGAL: false,
+      username: "",
+      domain: null,
+      alias: "",
     },
   });
 
@@ -35,6 +34,7 @@ const AddContact = () => {
           displayName: values.displayName,
           username: values.username,
           domain: values.domain?.value,
+          alias: values.alias,
         };
       }}
     >
@@ -46,6 +46,7 @@ const AddContact = () => {
             name="displayName"
             formControl={formControl}
             validators={{ required: "Display Name is required" }}
+            required
           />
         </Grid>
 
@@ -55,19 +56,30 @@ const AddContact = () => {
         <Grid size={{ md: 6, xs: 12 }}>
           <CippFormComponent
             type="textField"
-            label="username"
+            label="Username"
             name="username"
             formControl={formControl}
+            validators={{ required: "Username is required" }}
+            required
           />
         </Grid>
         <Grid size={{ md: 6, xs: 12 }}>
           <CippFormDomainSelector formControl={formControl} name="domain" label="Domain" required />
+        </Grid>
+        <Grid size={{ xs: 12 }}>
+          <CippFormComponent
+            type="textField"
+            label="Alias (optional)"
+            name="alias"
+            formControl={formControl}
+            helperText="A short unique name for the mailbox, not an email address (no @ or spaces). Only needed when the username is already in use on another domain."
+          />
         </Grid>
       </Grid>
     </CippFormPage>
   );
 };
 
-AddContact.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+AddSharedMailbox.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
 
-export default AddContact;
+export default AddSharedMailbox;

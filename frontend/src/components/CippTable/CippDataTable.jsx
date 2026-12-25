@@ -1,9 +1,16 @@
-import { MaterialReactTable, useMaterialReactTable } from 'material-react-table'
+import {
+  MaterialReactTable,
+  useMaterialReactTable,
+  getColumnId,
+  getDefaultColumnFilterFn,
+} from 'material-react-table'
+import { CippIcons } from '../../utils/icon-registry'
 import {
   alpha,
   Card,
   CardContent,
   CardHeader,
+  Chip,
   Divider,
   ListItemIcon,
   ListItemText,
@@ -11,6 +18,7 @@ import {
   MenuItem,
   MenuList,
   SvgIcon,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import { ResourceUnavailable } from '../resource-unavailable'
@@ -19,14 +27,16 @@ import { Scrollbar } from '../scrollbar'
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { useRouter } from 'next/router'
 import { ApiGetCallWithPagination } from '../../api/ApiCall'
+import { CippTenantCoverage } from './CippTenantCoverage'
+import { useQueryClient } from '@tanstack/react-query'
 import { utilTableMode } from './util-tablemode'
 import {
   utilColumnsFromAPI,
   resolveSimpleColumnVariables,
 } from './util-columnsFromAPI'
 import { CIPPTableToptoolbar } from './CIPPTableToptoolbar'
-import { Info, More, MoreHoriz } from '@mui/icons-material'
 import { CippOffCanvas } from '../CippComponents/CippOffCanvas'
+import { CippStructuredTooltip } from '../CippComponents/CippStructuredTooltip'
 import { useDialog } from '../../hooks/use-dialog'
 import { CippApiDialog } from '../CippComponents/CippApiDialog'
 import { getCippError } from '../../utils/get-cipp-error'
@@ -35,8 +45,14 @@ import { useSettings } from '../../hooks/use-settings'
 import { parseCippDate } from '../../utils/parse-cipp-date'
 import { isEqual } from 'lodash' // Import lodash for deep comparison
 import { useLicenseBackfill } from '../../hooks/use-license-backfill'
+import {
+  booleanEqualsFilterFn,
+  licenseExcludesFilterFn,
+  licenseIncludesFilterFn,
+} from '../../utils/get-cipp-filter-variant'
 import { useTableViewMode, useIsNarrowForTables } from '../../hooks/use-breakpoint'
 import { CippMobileCardList } from './CippMobileCardList'
+import { tableSearchFilterFn } from '../../utils/table-search'
 import { CippPageActionsFab } from '../CippComponents/CippPageActionsFab'
 import CippDataTableButton from './CippDataTableButton'
 import { CippTableCardButton } from './CippTableCardButton'
@@ -49,6 +65,8 @@ import {
   sanitizeColumnOrder,
 } from './util-subTables'
 import { attachParentRow, getRowTenant } from '../../utils/resolve-row-templates'
+import { isMultiTenant, isMultiTenantScope } from '../../utils/tenant-selection'
+import { getShowTenantNames, useTenantNames } from '../../utils/tenant-display-names'
 import {
   dispatchRowOpen,
   partitionRowMenuActions,
@@ -180,7 +198,7 @@ const buildSubTableColumn = (sub) => ({
   ),
 })
 
-const SORTING_FNS = {
+export const SORTING_FNS = {
   dateTimeNullsLast: (a, b, id) => {
     const aRaw = getRowValueByColumnId(a, id)
     const bRaw = getRowValueByColumnId(b, id)
@@ -202,6 +220,15 @@ const SORTING_FNS = {
     const bVal = Number.isNaN(bNum) ? null : bNum
 
     return compareNullable(aVal, bVal)
+  },
+  // Object-array columns render as an "N items" button; sort on the item count instead
+  // of the accessor's text form (a JSON string), which orders them at random.
+  arrayLength: (a, b, id) => {
+    const len = (row) => {
+      const value = getRowValueByColumnId(row, id)
+      return Array.isArray(value) ? value.length : null
+    }
+    return compareNullable(len(a), len(b))
   },
   boolean: (a, b, id) => {
     const aRaw = getRowValueByColumnId(a, id)
@@ -238,6 +265,19 @@ const SORTING_FNS = {
 }
 
 const FILTER_FNS = {
+  tableSearch: tableSearchFilterFn,
+  // TanStack has no built-in "includes" filter fn (only "includesString"); columns built by
+  // get-cipp-filter-variant.js use this name, so it must be registered here to resolve.
+  includes: (row, columnId, value) => {
+    const rowValue = row.getValue(columnId)
+    if (rowValue === null || rowValue === undefined) {
+      return false
+    }
+    return String(rowValue).toLowerCase().includes(String(value).toLowerCase())
+  },
+  licenseIncludes: licenseIncludesFilterFn,
+  licenseExcludes: licenseExcludesFilterFn,
+  booleanEquals: booleanEqualsFilterFn,
   notContains: (row, columnId, value) => {
     const rowValue = row.getValue(columnId)
     if (rowValue === null || rowValue === undefined) {
@@ -247,7 +287,7 @@ const FILTER_FNS = {
     const stringValue = String(rowValue)
     if (
       stringValue.includes('[object Object]') ||
-      !stringValue.toLowerCase().includes(value.toLowerCase())
+      !stringValue.toLowerCase().includes(String(value).toLowerCase())
     ) {
       return true
     } else {
@@ -272,8 +312,117 @@ const FILTER_FNS = {
   },
 }
 
+// Labels for the filterFn names in FILTER_FNS above (and MRT's own custom filter modes) that
+// MRT's built-in localization has no entry for — without these the filter helper text reads
+// "Filter Mode: undefined".
+const MRT_LOCALIZATION_OVERRIDES = {
+  filterIncludes: 'Contains',
+  filterNotContains: 'Does Not Contain',
+  filterRegex: 'Regex',
+  filterLicenseIncludes: 'Includes',
+  filterLicenseExcludes: 'Does Not Include',
+  filterBooleanEquals: 'Equals',
+  filterCustom: 'Custom',
+}
+
+// A multi-select column filter (e.g. Assigned Licenses) is a native MUI Select under the
+// hood, not an Autocomplete — filterVariant only switches to the Autocomplete component for
+// 'autocomplete'. MRT's own multi-select renderValue draws one Chip per pick with no
+// wrapping room, so past the first chip the rest are clipped from the header. Override it
+// (via the Select's slotProps.select.renderValue MRT forwards from muiFilterTextFieldProps)
+// to collapse 2+ picks into a single "N selected" chip whose Tooltip lists every label.
+const getFilterSelectOptionLabel = (options, value) => {
+  const match = options?.find((opt) =>
+    typeof opt === 'string' ? opt === value : opt?.value === value
+  )
+  if (match === undefined) {
+    return String(value)
+  }
+  return typeof match === 'string' ? match : match.label ?? String(value)
+}
+
+const MUI_FILTER_TEXT_FIELD_PROPS = ({ column }) => {
+  if (column.columnDef.filterVariant !== 'multi-select') {
+    return {}
+  }
+  const options = column.columnDef.filterSelectOptions
+  const clearSelection = () => column.setFilterValue([])
+  const stopMouseDown = (e) => e.stopPropagation()
+  return {
+    slotProps: {
+      select: {
+        renderValue: (selected) => {
+          if (!Array.isArray(selected) || selected.length === 0) {
+            return (
+              <Box sx={{ opacity: 0.5 }}>
+                {`Filter by ${column.columnDef.header ?? column.id}`}
+              </Box>
+            )
+          }
+          if (selected.length === 1) {
+            return (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px' }}>
+                <Chip
+                  label={getFilterSelectOptionLabel(options, selected[0])}
+                  onDelete={clearSelection}
+                  onMouseDown={stopMouseDown}
+                />
+              </Box>
+            )
+          }
+          const labels = selected.map((value) => getFilterSelectOptionLabel(options, value))
+          return (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px' }}>
+              <Tooltip title={labels.map((label, index) => <div key={index}>{label}</div>)}>
+                <Chip
+                  label={`${selected.length} selected`}
+                  onDelete={clearSelection}
+                  onMouseDown={stopMouseDown}
+                />
+              </Tooltip>
+            </Box>
+          )
+        },
+      },
+    },
+  }
+}
+
+// Mirrors MRT's own columnFilterFns seeding (useMaterialReactTable's initial useState),
+// so a column not yet in state resolves to the same mode name MRT would have picked itself.
+const resolveColumnFilterFnName = (col) => {
+  if (typeof col.filterFn === 'function') {
+    return col.filterFn.name || 'custom'
+  }
+  return col.filterFn ?? getDefaultColumnFilterFn(col)
+}
+
 const MUI_TABLE_HEAD_CELL_PROPS = {
   sx: {
+    // Header controls take no width until hovered (sorting shows while a column is sorted) and labels stay on one
+    // line, so hovering never resizes the header or moves the table
+    '& .Mui-TableHeadCell-Content-Wrapper': {
+      whiteSpace: 'nowrap',
+    },
+    '& .Mui-TableHeadCell-Content-Actions, &[aria-sort="none"] .MuiTableSortLabel-root': {
+      width: 0,
+      minWidth: 0,
+      overflow: 'hidden',
+      opacity: 0,
+    },
+    '&:hover .Mui-TableHeadCell-Content-Actions, &:focus-within .Mui-TableHeadCell-Content-Actions': {
+      width: 'auto',
+      minWidth: 'auto',
+      overflow: 'visible',
+      opacity: 1,
+    },
+    // MRT's own unsorted sort label: flex 0 0 at 3ch, dimmed
+    '&[aria-sort="none"]:hover .MuiTableSortLabel-root, &[aria-sort="none"]:focus-within .MuiTableSortLabel-root': {
+      width: '3ch',
+      minWidth: 'auto',
+      overflow: 'visible',
+      opacity: 0.3,
+    },
     '& .MuiTableCell-root': {
       padding: '8px 16px',
     },
@@ -328,6 +477,12 @@ const MUI_TABLE_HEAD_CELL_PROPS = {
         whiteSpace: 'nowrap',
         zIndex: 9999,
       },
+    },
+    // MRT gives pinned cells `opacity: 0.97` (getCommonMRTCellStyles) so the row scrolling
+    // underneath a sticky column shows faintly through it; pin it back to opaque here.
+    '&[data-pinned="true"]': {
+      opacity: 1,
+      backgroundColor: 'background.paper',
     },
   },
 }
@@ -390,9 +545,17 @@ const MUI_TABLE_BODY_CELL_PROPS = {
   onCopy: MUI_TABLE_BODY_CELL_ON_COPY,
   sx: {
     cursor: 'inherit',
+    // grid-no-grow: allow plain text to shrink so CSS ellipsis can clip to column width
+    overflow: 'hidden',
+    minWidth: 0,
     '& .cipp-cell-text': {
       cursor: 'text',
       userSelect: 'text',
+      display: 'block',
+      maxWidth: '100%',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
     },
     '& .MuiSvgIcon-root': {
       cursor: 'inherit',
@@ -401,11 +564,34 @@ const MUI_TABLE_BODY_CELL_PROPS = {
       {
         cursor: 'pointer',
       },
+    // MRT gives pinned cells `opacity: 0.97` (getCommonMRTCellStyles) so the row scrolling
+    // underneath a sticky column shows faintly through it; pin it back to opaque here.
+    '&[data-pinned="true"]': {
+      opacity: 1,
+      backgroundColor: 'background.paper',
+    },
   },
 }
 
 const MRT_THEME = (theme) => ({
   baseBackgroundColor: theme.palette.background.paper,
+})
+
+// MUI 9 dropped Checkbox's legacy `inputProps`, but MRT_SelectCheckbox still sets it —
+// it leaks onto the DOM as `inputprops="[object Object]"` and the real `<input>` loses
+// its aria-label. Null it out and restore the label via `slotProps.input` instead.
+const MUI_SELECT_CHECKBOX_PROPS = ({ table }) => ({
+  inputProps: undefined,
+  slotProps: {
+    input: { 'aria-label': table.options.localization.toggleSelectRow },
+  },
+})
+
+const MUI_SELECT_ALL_CHECKBOX_PROPS = ({ table }) => ({
+  inputProps: undefined,
+  slotProps: {
+    input: { 'aria-label': table.options.localization.toggleSelectAll },
+  },
 })
 
 // Compute a lightweight "schema key" from data to decide whether columns need recomputing.
@@ -422,63 +608,66 @@ const computeSchemaKey = (data) => {
   return [...keys].sort().join(',') + '|' + data.length
 }
 
-// ── Module-level render helpers for filter mode menus ──────────────────────
-function renderGlobalFilterModeMenuItemsFn({
-  internalFilterOptions,
-  onSelectFilterMode,
-}) {
-  const customFilterOptions = [
-    {
-      option: 'regex',
-      label: 'Regex',
-      symbol: '(.*)',
-    },
-  ]
-
-  customFilterOptions.forEach((filterOption) => {
-    if (
-      !internalFilterOptions.some(
-        (option) => option.option === filterOption.option
-      )
-    ) {
-      internalFilterOptions.push(filterOption)
+const mergeCaseInsensitive = (obj1, obj2) => {
+  const merged = { ...obj1 }
+  for (const key in obj2) {
+    const lowerCaseKey = key.toLowerCase()
+    const existingKey = Object.keys(merged).find(
+      (k) => k.toLowerCase() === lowerCaseKey
+    )
+    if (existingKey) {
+      merged[existingKey] = obj2[key]
+    } else {
+      merged[key] = obj2[key]
     }
-  })
-
-  return internalFilterOptions.map((filterOption) => (
-    <MenuItem
-      key={filterOption.option}
-      onClick={() => onSelectFilterMode(filterOption.option)}
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.5rem',
-      }}
-    >
-      <span style={{ width: '20px', textAlign: 'center' }}>
-        {filterOption.symbol}
-      </span>
-      <ListItemText>{filterOption.label}</ListItemText>
-    </MenuItem>
-  ))
+  }
+  // Graph rejects $expand on advanced ($count) directory queries that filter or search.
+  const overrides = Object.keys(obj2).map((k) => k.toLowerCase())
+  const isCount = Object.keys(merged).some(
+    (k) => k.toLowerCase() === '$count' && merged[k]
+  )
+  if (
+    isCount &&
+    (overrides.includes('$filter') || overrides.includes('$search')) &&
+    !overrides.includes('$expand')
+  ) {
+    for (const k of Object.keys(merged)) {
+      if (k.toLowerCase() === '$expand') delete merged[k]
+    }
+  }
+  return merged
 }
 
+// ── Module-level render helpers for filter mode menus ──────────────────────
 function renderColumnFilterModeMenuItemsFn({
+  column,
   internalFilterOptions,
   onSelectFilterMode,
 }) {
-  const customFilterOptions = [
-    {
-      option: 'notContains',
-      label: 'Not Contains',
-      symbol: '!*',
-    },
-    {
-      option: 'regex',
-      label: 'Regex',
-      symbol: '(.*)',
-    },
-  ]
+  // A column that lists its own modes (e.g. Assigned Licenses) only gets those; the text modes
+  // below throw on its array filter value.
+  const columnModes = column?.columnDef?.columnFilterModeOptions
+  const customFilterOptions = columnModes
+    ? columnModes
+        .filter((mode) => !internalFilterOptions.some(({ option }) => option === mode))
+        .map((mode) => ({
+          option: mode,
+          label:
+            MRT_LOCALIZATION_OVERRIDES[`filter${mode[0].toUpperCase()}${mode.slice(1)}`] ?? mode,
+          symbol: '',
+        }))
+    : [
+        {
+          option: 'notContains',
+          label: 'Not Contains',
+          symbol: '!*',
+        },
+        {
+          option: 'regex',
+          label: 'Regex',
+          symbol: '(.*)',
+        },
+      ]
 
   const combinedFilterOptions = [
     ...internalFilterOptions,
@@ -522,6 +711,8 @@ export const CippDataTable = (props) => {
     simpleColumns = [],
     dataFilter,
     dataMap,
+    // Whole-array transform applied after dataFilter/dataMap (e.g. grouping All Tenants rows).
+    dataTransform,
     actions,
     title = 'Report',
     simple = false,
@@ -543,23 +734,36 @@ export const CippDataTable = (props) => {
     mobileCard,
     dataSourceControls,
     subTables = EMPTY_ARRAY,
+    // { [columnId]: (row) => ({ title, description, items }) | null }: hover details for a column's cells.
+    // Keep the object stable (module scope or useMemo); a new one rebuilds the columns.
+    cellTooltips,
+    // { [columnId]: (row, defaultCell) => node }: replace or wrap a column's rendered cell; same stability rule.
+    cellRenderers,
     persistenceKey,
     parentRow,
+    // The page's main table: it follows ?search= and ?open=<row id> in the URL. Tables in
+    // drawers and dialogs leave it off so a link does not leak into them.
+    deepLink = false,
   } = props
 
-  // Create a map of column IDs to their filterType for quick lookup
+  // Create a map of column IDs to their filterType for quick lookup.
+  // Built via Map.set + Object.fromEntries rather than `acc[v.id] = ...`: the column id is
+  // a computed key from preset data, and a bracket assignment would route a value such as
+  // '__proto__' through Object.prototype's setter. Map keys never touch the prototype chain.
   const filterTypeMap = useMemo(() => {
     if (!filters || !Array.isArray(filters)) return {}
-    return filters.reduce((acc, filter) => {
-      if (filter.value && Array.isArray(filter.value)) {
-        filter.value.forEach((v) => {
-          if (v.id && filter.filterType) {
-            acc[v.id] = filter.filterType
-          }
-        })
-      }
-      return acc
-    }, {})
+    return Object.fromEntries(
+      filters.reduce((acc, filter) => {
+        if (filter.value && Array.isArray(filter.value)) {
+          filter.value.forEach((v) => {
+            if (v.id && filter.filterType) {
+              acc.set(v.id, filter.filterType)
+            }
+          })
+        }
+        return acc
+      }, new Map())
+    )
   }, [filters])
 
   // Track if initial filters have been applied
@@ -593,19 +797,41 @@ export const CippDataTable = (props) => {
   const [graphFilterData, setGraphFilterData] = useState({})
   const [sorting, setSorting] = useState([])
   const [columnFilters, setColumnFilters] = useState([])
+  // MRT seeds its own columnFilterFns state once, from whatever `columns` it was given on
+  // the very first render — here that's always [] (columns arrive async from the API), so
+  // it's permanently stuck at {} and every filter's helper text reads "Filter Mode:
+  // undefined". Track and control it ourselves so it re-derives as real columns arrive.
+  const [columnFilterFns, setColumnFilterFns] = useState({})
   const waitingBool = api?.url ? true : false
 
-  // The cards branch and the renderTopToolbar branch are two alternating CIPPTableToptoolbar
-  // instances (only one is ever mounted), so state that must survive the cards<->table flip
-  // lives here and is passed down as props to both.
+  const router = useRouter()
+  const linkedSearch =
+    deepLink && typeof router.query?.search === 'string'
+      ? router.query.search
+      : ''
+  const linkedRowId =
+    deepLink && typeof router.query?.open === 'string' ? router.query.open : ''
+  const linkedRowOpened = useRef(false)
   const [activeFilters, setActiveFilters] = useState({ graph: null, table: null })
-  const [searchValue, setSearchValue] = useState('')
+  const [searchValue, setSearchValue] = useState(linkedSearch)
+  const [searchMode, setSearchMode] = useState('contains')
   const restoredFiltersRef = useRef(new Set())
+  const searchFocusRef = useRef(null)
 
   const settings = useSettings()
-  const router = useRouter()
   const routerPageName = router.pathname.split('/').slice(1).join('/')
   const pageName = persistenceKey ?? (isInDialog ? '' : routerPageName)
+  // The user's saved column selection for this page. Always layered over a full default
+  // map, never used as the whole visibility state: TanStack treats a column with no entry
+  // as visible, so a preference saved on a tenant whose data lacked a field would reveal
+  // that field the moment another tenant's data contains it.
+  const preferredColumnVisibility = pageName
+    ? settings?.columnDefaults?.[pageName]
+    : undefined
+  const savedColumnOrder = pageName ? settings?.columnOrderDefaults?.[pageName] : undefined
+  const tenantNames = useTenantNames(getShowTenantNames(settings, pageName))
+  // Per-page choice from the table's Columns menu, else the global preference
+  const absoluteDates = Boolean(settings?.absoluteDatePages?.[pageName] ?? settings?.absoluteDates)
 
   // 'cards' below the md breakpoint (or when forced via settings/prop), 'table' otherwise.
   // simple tables always resolve to 'table'.
@@ -639,13 +865,63 @@ export const CippDataTable = (props) => {
   // Ref to track previous data reference for the static-data sync effect.
   const prevDataRef = useRef(data)
 
+  // A graph preset is layered over the current request, so a tenant switch keeps it applied
+  // under the new tenant's key.
+  const baseQueryKey = queryKey ? queryKey : title
+  // Set by the toolbar's stop button: the pages loaded so far stay and no further page is fetched.
+  const [pagingStopped, setPagingStopped] = useState(false)
+  // FillMissing or RefreshCache from the tenant coverage chip: sent with one reload, dropped once it lands.
+  const [cacheAction, setCacheAction] = useState(null)
+  const requestQueryKey = graphFilterData.name
+    ? `${baseQueryKey}-${graphFilterData.name}`
+    : baseQueryKey
+  const queryClient = useQueryClient()
   const getRequestData = ApiGetCallWithPagination({
     url: api.url,
-    data: { ...api.data },
-    queryKey: queryKey ? queryKey : title,
+    data: {
+      ...(graphFilterData.filter
+        ? mergeCaseInsensitive(api.data, graphFilterData.filter)
+        : api.data),
+      // AllTenants Graph cache reads are always served in bounded pages, whatever the page or a saved preset sends.
+      ...(api.url === '/api/ListGraphRequest' &&
+        isMultiTenantScope(api.data) && { manualPagination: true }),
+      ...(cacheAction && { [cacheAction]: true }),
+    },
+    queryKey: requestQueryKey,
     waiting: waitingBool,
-    ...graphFilterData,
   })
+
+  useEffect(() => {
+    if (cacheAction) {
+      queryClient.resetQueries({ queryKey: [requestQueryKey], exact: true })
+    }
+  }, [cacheAction, queryClient, requestQueryKey])
+
+  // An AllTenants Graph cache's coverage and sync sit with any report DB controls, in the Data source slot.
+  const responseMetadata = getRequestData.data?.pages?.[0]?.Metadata
+  const tenantCoverage = useMemo(
+    () =>
+      responseMetadata?.ExpectedTenants ? (
+        <CippTenantCoverage
+          metadata={responseMetadata}
+          onCacheAction={setCacheAction}
+          queryKey={requestQueryKey}
+          title={title}
+        />
+      ) : null,
+    [responseMetadata, requestQueryKey, title]
+  )
+  const sourceControls = useMemo(
+    () =>
+      dataSourceControls || tenantCoverage ? (
+        <>
+          {dataSourceControls}
+          {tenantCoverage}
+        </>
+      ) : null,
+    [dataSourceControls, tenantCoverage]
+  )
+  const headerShowsSource = !noCard && Boolean(cardButton || !hideTitle)
 
   useEffect(() => {
     // Only set initial filters if they haven't been set yet OR if the filters prop has actually changed
@@ -696,41 +972,78 @@ export const CippDataTable = (props) => {
   }, [data, api?.url])
 
   useEffect(() => {
-    if (getRequestData.isSuccess && !getRequestData.isFetching) {
+    if (api?.url && getRequestData.isSuccess && !getRequestData.isFetching) {
       const lastPage =
         getRequestData.data?.pages[getRequestData.data.pages.length - 1]
       const nextLinkExists = lastPage?.Metadata?.nextLink
-      if (nextLinkExists) {
+      if (nextLinkExists && !pagingStopped) {
         getRequestData.fetchNextPage()
       }
     }
-  }, [getRequestData.data?.pages?.length, getRequestData.isFetching, queryKey])
+  }, [
+    api?.url,
+    getRequestData.data?.pages?.length,
+    getRequestData.isFetching,
+    queryKey,
+    pagingStopped,
+  ])
 
+  // While pages stream in, the rows are handed to the table again only once they have grown by
+  // half, so a long AllTenants load re-renders a handful of times instead of once per page.
+  const shownRowCountRef = useRef(0)
+  const firstPageRef = useRef()
+  const [generation, setGeneration] = useState(0)
   useEffect(() => {
-    if (getRequestData.isSuccess) {
+    if (api?.url && getRequestData.isSuccess) {
       const allPages = getRequestData.data.pages
+      if (allPages[0] !== firstPageRef.current) {
+        firstPageRef.current = allPages[0]
+        shownRowCountRef.current = 0
+        setPagingStopped(false)
+        setCacheAction(null)
+        setGeneration((count) => count + 1)
+      }
 
       const combinedResults = allPages.flatMap((page) => {
         const nestedData = getNestedValue(page, api.dataKey)
-        return nestedData !== undefined ? nestedData : []
+        if (nestedData !== undefined) {
+          return nestedData
+        }
+        // dataKey miss on a bare-array page: the endpoint served the legacy shape.
+        return Array.isArray(page) ? page : []
       })
+      const shown = shownRowCountRef.current
+      if (
+        getRequestData.hasNextPage &&
+        !getRequestData.isFetchNextPageError &&
+        !pagingStopped &&
+        combinedResults.length > shown &&
+        combinedResults.length < shown * 1.5
+      ) {
+        return
+      }
+      shownRowCountRef.current = combinedResults.length
       const filtered = dataFilter
         ? combinedResults.filter(dataFilter)
         : combinedResults
-      setUsedData(
+      const mapped =
         typeof dataMap === 'function'
           ? filtered.map((row) => dataMap(row, { parentRow }))
           : filtered
-      )
+      setUsedData(typeof dataTransform === 'function' ? dataTransform(mapped) : mapped)
     }
   }, [
+    api?.url,
     getRequestData.isSuccess,
     getRequestData.data,
+    getRequestData.hasNextPage,
+    getRequestData.isFetchNextPageError,
+    pagingStopped,
     api.dataKey,
-    getRequestData.isFetching,
     queryKey,
     dataFilter,
     dataMap,
+    dataTransform,
     parentRow,
   ])
 
@@ -746,14 +1059,19 @@ export const CippDataTable = (props) => {
       return
     }
 
-    const schemaKey = computeSchemaKey(usedData)
+    const dataKey = computeSchemaKey(usedData)
+    const schemaKey = `${dataKey}|${tenantNames ? 'names' : ''}|${absoluteDates ? 'dates' : ''}`
     // Skip expensive column generation if the schema hasn't changed.
     if (schemaKey === prevSchemaKeyRef.current && usedColumns.length > 0) {
       return
     }
+    // A display toggle rebuilds the cells only; the user's visibility, order and sorting stay.
+    const displayOnly =
+      usedColumns.length > 0 && prevSchemaKeyRef.current.startsWith(`${dataKey}|`)
     prevSchemaKeyRef.current = schemaKey
 
-    const apiColumns = utilColumnsFromAPI(usedData)
+    // Inlined, the column closures would keep this render's scope and, through usedColumns, every earlier one.
+    const apiColumns = /*#__NOINLINE__*/ utilColumnsFromAPI(usedData, tenantNames, absoluteDates)
 
     // Apply custom filterFn to columns that have filterType === 'equal'
     const enhancedApiColumns = apiColumns.map((col) => {
@@ -770,7 +1088,7 @@ export const CippDataTable = (props) => {
     let newVisibility = { ...columnVisibility }
 
     // Check if we're in AllTenants mode and data has Tenant property
-    const isAllTenants = settings?.currentTenant === 'AllTenants'
+    const isAllTenants = isMultiTenant(settings?.currentTenant)
     const hasTenantProperty = usedData.some(
       (row) => row && typeof row === 'object' && 'Tenant' in row
     )
@@ -821,7 +1139,11 @@ export const CippDataTable = (props) => {
             ...subTableIds,
           ]),
         ]
-        setColumnOrder(orderColumnsBySelection(allIds, finalResolvedColumns))
+        setColumnOrder(
+          orderColumnsBySelection(allIds, [
+            ...new Set([...(savedColumnOrder ?? []), ...finalResolvedColumns]),
+          ])
+        )
       }
     } else {
       const providedColumnKeys = new Set(
@@ -847,6 +1169,26 @@ export const CippDataTable = (props) => {
         }
       }
     }
+    if (displayOnly) {
+      setUsedColumns(finalColumns)
+      return
+    }
+    if (configuredSimpleColumns.length === 0 && savedColumnOrder?.length) {
+      setColumnOrder(
+        orderColumnsBySelection(
+          finalColumns.map((col) => col.id).filter(Boolean),
+          savedColumnOrder
+        )
+      )
+    }
+    // Saved preferred columns win over the defaults above. Fields the preference never
+    // saw (a different tenant's schema) keep the default computed for this table.
+    if (
+      preferredColumnVisibility &&
+      Object.keys(preferredColumnVisibility).length > 0
+    ) {
+      Object.assign(newVisibility, preferredColumnVisibility)
+    }
     if (defaultSorting?.length > 0) {
       setSorting(defaultSorting)
     }
@@ -859,40 +1201,16 @@ export const CippDataTable = (props) => {
     settings?.currentTenant,
     filterTypeMap,
     subTables,
+    preferredColumnVisibility,
+    tenantNames,
+    absoluteDates,
   ])
 
   // Previous-value refs for the guards below: CippDataTable is the single owner of this
   // state across both toolbar instances, so an effect can compare against the last value
   // it actually saw rather than firing unconditionally on every render.
-  const prevTenantRef = useRef(settings?.currentTenant)
-  const prevQueryKeyRef = useRef(queryKey || title)
   const prevPageNameRef = useRef(pageName)
   const appliedColumnDefaultsRef = useRef({})
-
-  // if the currentTenant switches, remove graph filters and the active-filter highlight
-  useEffect(() => {
-    const currentTenant = settings?.currentTenant
-    if (prevTenantRef.current === currentTenant) {
-      return
-    }
-    prevTenantRef.current = currentTenant
-    if (currentTenant) {
-      setGraphFilterData({})
-      setActiveFilters({ graph: null, table: null })
-      restoredFiltersRef.current.delete(`${pageName}-graph`)
-    }
-  }, [settings?.currentTenant, pageName])
-
-  // clear the active-filter highlight when the effective query key changes (tenant swap,
-  // different queryKey/title)
-  useEffect(() => {
-    const effectiveKey = queryKey || title
-    if (prevQueryKeyRef.current === effectiveKey) {
-      return
-    }
-    prevQueryKeyRef.current = effectiveKey
-    setActiveFilters({ graph: null, table: null })
-  }, [queryKey, title])
 
   // clear persisted-filter restoration tracking only when the page actually changes
   useEffect(() => {
@@ -905,20 +1223,23 @@ export const CippDataTable = (props) => {
 
   // apply preferred columns once per page, and again whenever the saved preference's
   // identity changes. Nested dialog tables must not read or write the parent page key.
+  // Layered over the current state rather than replacing it: on a static-data table
+  // this runs in the same commit as the column build above, and replacing would drop
+  // the defaults just computed for every field the preference does not mention.
   useEffect(() => {
     if (!pageName) {
       return
     }
-    const preferred = settings?.columnDefaults?.[pageName]
+    const preferred = preferredColumnVisibility
     if (
       preferred &&
       Object.keys(preferred).length > 0 &&
       appliedColumnDefaultsRef.current[pageName] !== preferred
     ) {
       appliedColumnDefaultsRef.current[pageName] = preferred
-      setColumnVisibility(preferred)
+      setColumnVisibility((previous) => ({ ...previous, ...preferred }))
     }
-  }, [settings?.columnDefaults?.[pageName], pageName])
+  }, [preferredColumnVisibility, pageName])
 
   const createDialog = useDialog()
   const hasActions = !!actions
@@ -938,7 +1259,8 @@ export const CippDataTable = (props) => {
         maxHeightOffset,
         settings,
         effectiveViewMode,
-        isNarrowViewport
+        isNarrowViewport,
+        exportEnabled
       ),
     [
       simple,
@@ -949,6 +1271,7 @@ export const CippDataTable = (props) => {
       settings?.tablePageSize?.value,
       effectiveViewMode,
       isNarrowViewport,
+      exportEnabled,
     ]
   )
 
@@ -971,8 +1294,36 @@ export const CippDataTable = (props) => {
   }, [columnVisibility])
 
   const displayColumns = useMemo(() => {
+    const withTooltips = (cols) => {
+      if (!cellTooltips && !cellRenderers) return cols
+      return cols.map((col) => {
+        const getTooltip = cellTooltips?.[col.id]
+        const render = cellRenderers?.[col.id]
+        const BaseCell = col.Cell
+        if (
+          typeof BaseCell !== 'function' ||
+          (typeof getTooltip !== 'function' && typeof render !== 'function')
+        )
+          return col
+        return {
+          ...col,
+          Cell: (cellProps) => {
+            const base = <BaseCell {...cellProps} />
+            const rendered =
+              typeof render === 'function' ? render(cellProps.row.original, base) : base
+            const tooltip =
+              typeof getTooltip === 'function' ? getTooltip(cellProps.row.original) : null
+            return tooltip ? (
+              <CippStructuredTooltip {...tooltip}>{rendered}</CippStructuredTooltip>
+            ) : (
+              rendered
+            )
+          },
+        }
+      })
+    }
     if (!Array.isArray(subTables) || subTables.length === 0) {
-      return usedColumns
+      return withTooltips(usedColumns)
     }
     const cachedHeaders = new Map()
     const injected = []
@@ -999,21 +1350,58 @@ export const CippDataTable = (props) => {
     const injectedById = new Map(injected.map((col) => [col.id, col]))
     const replaced = columns.map((col) => injectedById.get(col.id) ?? col)
     const existing = new Set(columns.map((col) => col.id))
-    return [...replaced, ...injected.filter((col) => !existing.has(col.id))].filter(
-      (col) => !excludedIds.has(col.id)
+    return withTooltips(
+      [...replaced, ...injected.filter((col) => !existing.has(col.id))].filter(
+        (col) => !excludedIds.has(col.id)
+      )
     )
-  }, [usedColumns, usedData, subTables, configuredSimpleColumns])
+  }, [usedColumns, usedData, subTables, configuredSimpleColumns, cellTooltips, cellRenderers])
 
   const displayColumnIds = useMemo(
     () => displayColumns.map((col) => col.id).filter(Boolean),
     [displayColumns]
   )
 
+  // The default filter-mode name for every currently-displayed column (see
+  // resolveColumnFilterFnName above). Recomputed whenever the column set changes so newly
+  // arrived columns get a mode name without waiting on a user click.
+  const derivedColumnFilterFns = useMemo(() => {
+    const map = {}
+    for (const col of displayColumns) {
+      const id = col.id ?? getColumnId(col)
+      if (id) {
+        map[id] = resolveColumnFilterFnName(col)
+      }
+    }
+    return map
+  }, [displayColumns])
+
+  // Seed columnFilterFns for ids that don't have one yet — a user-picked mode (from the
+  // filter-mode menu, via onColumnFilterFnsChange below) is never overwritten here.
+  useEffect(() => {
+    setColumnFilterFns((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const [id, fn] of Object.entries(derivedColumnFilterFns)) {
+        if (next[id] === undefined) {
+          next[id] = fn
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [derivedColumnFilterFns])
+
   // Remount MRT when the visible column identity set changes (cache↔live). MRT's
   // column virtualizer memoizes pinned indexes without depending on column count;
   // without a remount, TableHeadRow maps a sparse virtual item and reads `.index`
   // on undefined.
-  const mrtColumnSetKey = useMemo(() => displayColumnIds.join('|'), [displayColumnIds])
+  // Also remount on each new load (refresh, tenant switch): MUI buttons and MRT's row virtualizer
+  // keep their first render's closures for life, and through them that render's rows and pages.
+  const mrtColumnSetKey = useMemo(
+    () => `${displayColumnIds.join('|')}#${generation}`,
+    [displayColumnIds, generation]
+  )
 
   const preferredColumnOrderIds = useMemo(
     () =>
@@ -1119,7 +1507,7 @@ export const CippDataTable = (props) => {
       queueMessage ? (
         <Box sx={{ py: { xs: 2, md: 4 } }}>
           <center>
-            <Info /> {queueMessage}
+            <CippIcons.Info /> {queueMessage}
           </center>
         </Box>
       ) : undefined,
@@ -1140,9 +1528,17 @@ export const CippDataTable = (props) => {
       columnOrder: safeColumnOrder,
       sorting,
       columnFilters,
+      columnFilterFns,
       showSkeletons,
     }),
-    [sanitizedColumnVisibility, safeColumnOrder, sorting, columnFilters, showSkeletons]
+    [
+      sanitizedColumnVisibility,
+      safeColumnOrder,
+      sorting,
+      columnFilters,
+      columnFilterFns,
+      showSkeletons,
+    ]
   )
 
   // Single row-action dispatch used by BOTH the desktop row menu and the mobile action
@@ -1153,7 +1549,7 @@ export const CippDataTable = (props) => {
     (action, rowOriginal, closeMenu = () => {}) => {
       const scopeToRowTenant = () => {
         const tenant = getRowTenant(getActionRow(rowOriginal), settings.currentTenant)
-        if (settings.currentTenant === 'AllTenants' && tenant && tenant !== 'AllTenants') {
+        if (isMultiTenant(settings.currentTenant) && tenant && !isMultiTenant(tenant)) {
           settings.handleUpdate({
             currentTenant: tenant,
           })
@@ -1209,12 +1605,29 @@ export const CippDataTable = (props) => {
     setContextRow(null)
   }, [])
 
+  // ?open=<row id> opens that row's drawer once the row has loaded, once per visit.
+  useEffect(() => {
+    if (
+      !linkedRowId ||
+      linkedRowOpened.current ||
+      !offCanvas ||
+      !Array.isArray(memoizedData)
+    ) {
+      return
+    }
+    const match = memoizedData.find((row) => String(row?.id) === linkedRowId)
+    if (match) {
+      linkedRowOpened.current = true
+      openRowOffCanvas(match)
+    }
+  }, [linkedRowId, memoizedData, offCanvas, openRowOffCanvas])
+
   const handleRowOpenNewTab = useCallback(
     (rowOriginal) => {
       const actionRow = getActionRow(rowOriginal)
       const tenant = getRowTenant(actionRow, settings.currentTenant)
       const rowTenant =
-        tenant && tenant !== 'AllTenants' ? tenant : undefined
+        tenant && !isMultiTenant(tenant) ? tenant : undefined
       const dispatchOptions = {
         fallbackTenant: rowTenant,
         currentTenant: settings.currentTenant,
@@ -1237,7 +1650,7 @@ export const CippDataTable = (props) => {
       const actionRow = getActionRow(rowOriginal)
       const tenant = getRowTenant(actionRow, settings.currentTenant)
       const rowTenant =
-        tenant && tenant !== 'AllTenants' ? tenant : undefined
+        tenant && !isMultiTenant(tenant) ? tenant : undefined
       return {
         actionRow,
         rowTenant,
@@ -1435,7 +1848,7 @@ export const CippDataTable = (props) => {
               }}
             >
               <SvgIcon fontSize="small" sx={{ minWidth: '30px' }}>
-                <MoreHoriz />
+                <CippIcons.MoreHoriz />
               </SvgIcon>
               More Info
             </MenuItem>
@@ -1456,7 +1869,7 @@ export const CippDataTable = (props) => {
           }}
         >
           <ListItemIcon>
-            <More fontSize="small" />
+            <CippIcons.More fontSize="small" />
           </ListItemIcon>
           More Info
         </MenuItem>,
@@ -1509,7 +1922,7 @@ export const CippDataTable = (props) => {
           }}
         >
           <ListItemIcon>
-            <MoreHoriz fontSize="small" />
+            <CippIcons.MoreHoriz fontSize="small" />
           </ListItemIcon>
           <ListItemText>More Info</ListItemText>
         </MenuItem>
@@ -1580,6 +1993,9 @@ export const CippDataTable = (props) => {
               actions={actions}
               exportEnabled={exportEnabled}
               refreshFunction={refreshFunction}
+              pagingStopped={pagingStopped}
+              tenantCoverage={headerShowsSource ? null : tenantCoverage}
+              setPagingStopped={setPagingStopped}
               setColumnVisibility={setColumnVisibility}
               filters={filters}
               queryKeys={queryKey ? queryKey : title}
@@ -1595,12 +2011,15 @@ export const CippDataTable = (props) => {
               tableViewActive={toggleAllowed ? tableViewActive : undefined}
               showReturnToCards={showReturnToCards}
               bulkActionsSlot={isNarrowViewport && !isInDialog ? headerBulkSlot : null}
-              dataSourceControls={dataSourceControls}
+              dataSourceControls={sourceControls}
               activeFilters={activeFilters}
               setActiveFilters={setActiveFilters}
               searchValue={searchValue}
               setSearchValue={setSearchValue}
+              searchMode={searchMode}
+              setSearchMode={setSearchMode}
               restoredFiltersRef={restoredFiltersRef}
+              searchFocusRef={searchFocusRef}
             />
           )}
         </>
@@ -1631,9 +2050,13 @@ export const CippDataTable = (props) => {
       showReturnToCards,
       isNarrowViewport,
       headerBulkSlot,
-      dataSourceControls,
+      sourceControls,
+      tenantCoverage,
+      headerShowsSource,
       activeFilters,
       searchValue,
+      searchMode,
+      pagingStopped,
     ]
   )
 
@@ -1642,6 +2065,7 @@ export const CippDataTable = (props) => {
     enableRowVirtualization: true,
     enableColumnVirtualization: true,
     enableColumnResizing: true,
+    enableColumnOrdering: true,
     columnResizeMode: 'onChange',
     rowVirtualizerOptions: {
       overscan: 5,
@@ -1661,6 +2085,7 @@ export const CippDataTable = (props) => {
     state: tableState,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange: setColumnFilters,
+    onColumnFilterFnsChange: setColumnFilterFns,
     renderEmptyRowsFallback,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnOrderChange: setColumnOrder,
@@ -1677,14 +2102,26 @@ export const CippDataTable = (props) => {
           },
         },
       }),
+    // inside a dialog only the rows scroll: the container is sized to the dialog paper
+    // (viewport minus dialog margins, title, toolbar, pagination and actions) so the
+    // DialogContent never grows its own scrollbar on top of the table's
+    ...(isInDialog && {
+      enableStickyHeader: true,
+      muiTableContainerProps: {
+        ...modeInfo.muiTableContainerProps,
+        sx: { ...modeInfo.muiTableContainerProps?.sx, maxHeight: 'calc(100vh - 420px)' },
+      },
+    }),
     renderRowActionMenuItems,
     renderTopToolbar,
     sortingFns: SORTING_FNS,
     filterFns: FILTER_FNS,
-    globalFilterFn: 'contains',
-    enableGlobalFilterModes: true,
-    renderGlobalFilterModeMenuItems: renderGlobalFilterModeMenuItemsFn,
+    globalFilterFn: 'tableSearch',
     renderColumnFilterModeMenuItems: renderColumnFilterModeMenuItemsFn,
+    localization: MRT_LOCALIZATION_OVERRIDES,
+    muiSelectCheckboxProps: MUI_SELECT_CHECKBOX_PROPS,
+    muiSelectAllCheckboxProps: MUI_SELECT_ALL_CHECKBOX_PROPS,
+    muiFilterTextFieldProps: MUI_FILTER_TEXT_FIELD_PROPS,
   })
 
   // deselect all rows when the underlying data set actually changes, guarded so a toolbar
@@ -1788,6 +2225,8 @@ export const CippDataTable = (props) => {
   // the table on every render: this used to be mirrored into state by an effect keyed on
   // filters and sorting, so the copy was taken once at mount — before the rows had arrived
   // — and every table that loads its data asynchronously reported nothing to navigate.
+  // No closure may capture it: every row's memos keep the table options of their render, and
+  // through them this render's scope, so a captured row array chains every generation of rows.
   const navigationRows = table.getSortedRowModel().rows
   // Prefer the position of the row actually on show, so sorting or filtering while the
   // drawer is open carries the counter with it. The stored index covers the case where the
@@ -1908,6 +2347,9 @@ export const CippDataTable = (props) => {
                 actions={actions}
                 exportEnabled={exportEnabled}
                 refreshFunction={refreshFunction}
+                pagingStopped={pagingStopped}
+                tenantCoverage={headerShowsSource ? null : tenantCoverage}
+                setPagingStopped={setPagingStopped}
                 setColumnVisibility={setColumnVisibility}
                 filters={filters}
                 queryKeys={queryKey ? queryKey : title}
@@ -1928,11 +2370,13 @@ export const CippDataTable = (props) => {
                 selectModeLocked={hasOnChange}
                 onViewToggle={toggleAllowed ? handleViewToggle : undefined}
                 tableViewActive={toggleAllowed ? tableViewActive : undefined}
-                dataSourceControls={dataSourceControls}
+                dataSourceControls={sourceControls}
                 activeFilters={activeFilters}
                 setActiveFilters={setActiveFilters}
                 searchValue={searchValue}
                 setSearchValue={setSearchValue}
+                searchMode={searchMode}
+                setSearchMode={setSearchMode}
                 restoredFiltersRef={restoredFiltersRef}
               />
               <CippMobileCardList
@@ -1993,11 +2437,11 @@ export const CippDataTable = (props) => {
                         sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
                       />
                       {/* narrow viewports carry these in the Table options sheet */}
-                      {dataSourceControls && !isNarrowViewport ? (
+                      {sourceControls && !isNarrowViewport ? (
                         <Stack direction='row' spacing={1} sx={{
                           alignItems: 'center'
                         }}>
-                          {dataSourceControls}
+                          {sourceControls}
                           {headerAction}
                         </Stack>
                       ) : (
@@ -2070,20 +2514,20 @@ export const CippDataTable = (props) => {
         customComponent={offCanvas?.customComponent}
         onNavigateUp={() => {
           const newIndex = currentRowIndex - 1
-          if (newIndex >= 0 && navigationRows[newIndex]) {
-            const nextRow = navigationRows[newIndex].original
+          const target = table.getSortedRowModel().rows[newIndex]
+          if (newIndex >= 0 && target) {
             setOffCanvasRowIndex(newIndex)
-            setOffCanvasData(nextRow)
-            setContextRow(nextRow)
+            setOffCanvasData(target.original)
+            setContextRow(target.original)
           }
         }}
         onNavigateDown={() => {
           const newIndex = currentRowIndex + 1
-          if (navigationRows[newIndex]) {
-            const nextRow = navigationRows[newIndex].original
+          const target = table.getSortedRowModel().rows[newIndex]
+          if (target) {
             setOffCanvasRowIndex(newIndex)
-            setOffCanvasData(nextRow)
-            setContextRow(nextRow)
+            setOffCanvasData(target.original)
+            setContextRow(target.original)
           }
         }}
         canNavigateUp={currentRowIndex > 0}

@@ -15,6 +15,10 @@
       "resourceAppId": "aeb86249-8ea3-49e2-900b-54cc8e308f85",
       "resourceAccess": [
         {
+          "id": "78ff4d1f-611d-4a41-9989-698762b46a0e",
+          "type": "Role"
+        },
+        {
           "id": "fc946a4f-bc4d-413b-a090-b2c86113ec4f",
           "type": "Scope"
         }
@@ -26,6 +30,30 @@
         {
           "id": "89b20d8a-76e2-4057-867b-9961f800b9a4",
           "type": "Role"
+        },
+        {
+          "id": "03cc4f92-788e-4ede-b93f-199424d144a5",
+          "type": "Role"
+        },
+        {
+          "id": "b5219784-1215-45b5-b3f1-88fe1081f9c0",
+          "type": "Scope"
+        },
+        {
+          "id": "9acd699f-1e81-4958-b001-93b1d2506e19",
+          "type": "Role"
+        },
+        {
+          "id": "ae7a573d-81d7-432b-ad44-4ed5c9d89038",
+          "type": "Scope"
+        },
+        {
+          "id": "3b4349e1-8cf5-45a3-95b7-69d1751d3e6a",
+          "type": "Role"
+        },
+        {
+          "id": "9d77138f-f0e2-47ba-ab33-cd246c8b79d1",
+          "type": "Scope"
         },
         {
           "id": "ed31732f-9495-47ed-ba3b-4ed0948c1c64",
@@ -220,6 +248,18 @@
           "type": "Role"
         },
         {
+          "id": "ed4fca05-be46-441f-9803-1873825f8fdb",
+          "type": "Role"
+        },
+        {
+          "id": "243cded2-bd16-4fd6-a953-ff8177894c3d",
+          "type": "Role"
+        },
+        {
+          "id": "a96d855f-016b-47d7-b51c-1218a98d791c",
+          "type": "Role"
+        },
+        {
           "id": "19b94e34-907c-4f43-bde9-38b1909ed408",
           "type": "Role"
         },
@@ -376,6 +416,14 @@
           "type": "Scope"
         },
         {
+          "id": "34d3bd24-f6a6-468c-b67c-0c365c1d6410",
+          "type": "Scope"
+        },
+        {
+          "id": "f37235e8-90a0-4189-93e2-e55b53867ccd",
+          "type": "Scope"
+        },
+        {
           "id": "2f9ee017-59c1-4f1d-9472-bd5529a7b311",
           "type": "Scope"
         },
@@ -432,7 +480,7 @@
           "type": "Scope"
         },
         {
-          "id": "1e9b7a7e-4d64-44ff-acf5-2e9651c1519f",
+          "id": "c167b0e7-47c0-48e8-9eee-9892f58018fa",
           "type": "Scope"
         },
         {
@@ -449,6 +497,10 @@
         },
         {
           "id": "572fea84-0151-49b2-9301-11cb16974376",
+          "type": "Scope"
+        },
+        {
+          "id": "9ef7463f-1d39-406f-89ea-3483a4645e1c",
           "type": "Scope"
         },
         {
@@ -513,6 +565,10 @@
         },
         {
           "id": "128ca929-1a19-45e6-a3b8-435ec44a36ba",
+          "type": "Scope"
+        },
+        {
+          "id": "471f2a7f-2a42-4d45-a2bf-594d0838070d",
           "type": "Scope"
         },
         {
@@ -616,6 +672,10 @@
           "type": "Role"
         },
         {
+          "id": "edb419d6-7edc-42a3-9345-509bfdf5d87c",
+          "type": "Role"
+        },
+        {
           "id": "31e08e0a-d3f7-4ca2-ac39-7343fb83e8ad",
           "type": "Role"
         },
@@ -632,8 +692,80 @@
           "type": "Scope"
         },
         {
+          "id": "c0fcd4f8-e2a8-4162-892c-652d9bb651fd",
+          "type": "Scope"
+        },
+        {
+          "id": "f6a3c1c2-c894-40f2-94e9-0eb3bca89847",
+          "type": "Scope"
+        },
+        {
+          "id": "95db0135-a8b4-4ca5-8121-8f693ff53402",
+          "type": "Scope"
+        },
+        {
+          "id": "d3f39420-6eec-4e63-98ba-b2866ef3ba99",
+          "type": "Scope"
+        },
+        {
           "id": "3bc15058-7858-4141-b24f-ae43b4e80b52",
           "type": "Scope"
+        },
+        {
+          "id": "b10642fc-a6cf-4c46-87f9-e1f96c2a18aa",
+          "type": "Role"
+        },
+        {
+          "id": "f0c341be-8348-4989-8e43-660324294538",
+          "type": "Role"
+        },
+        {
+          "id": "87f25f46-ce1e-47ed-935c-9d70b296f060",
+          "type": "Role"
+        },
+        {
+          "id": "db3b53cd-01a9-45db-8f48-b97de4e9e8ff",
+          "type": "Scope"
+        },
+        {
+          "id": "29dc273e-f551-4fe3-a672-05bea406787f",
+          "type": "Scope"
+        },
+        {
+          "id": "f033faa1-6d51-46ba-824a-ad86f514eed1",
+          "type": "Role"
+        },
+        {
+          "id": "14b35599-28a4-4a40-bc65-7cdca3d4e141",
+          "type": "Role"
+        },
+        {
+          "id": "e8d341e1-ddd7-422e-83ee-b3cd34f21d0a",
+          "type": "Role"
+        },
+        {
+          "id": "1e10acef-60ab-47bf-bf88-7fd8d39f7faa",
+          "type": "Role"
+        },
+        {
+          "id": "ec42fb68-397f-40ab-baa1-c8d0b745a680",
+          "type": "Role"
+        },
+        {
+          "id": "ef5f7d5c-338f-44b0-86c3-351f46c8bb5f",
+          "type": "Role"
+        },
+        {
+          "id": "dcf7150a-88d4-4fe6-9be1-c2744c455397",
+          "type": "Role"
+        },
+        {
+          "id": "7547a7d1-36fa-4479-9c31-559a600eaa4f",
+          "type": "Role"
+        },
+        {
+          "id": "6343d63f-034f-45b5-832d-9f9d7632e182",
+          "type": "Role"
         }
       ]
     },
@@ -711,6 +843,10 @@
         {
           "id": "678536fe-1083-478a-9c59-b99265e6b0d3",
           "type": "Role"
+        },
+        {
+          "id": "741f803b-c850-494e-b5df-cde7c675a1ca",
+          "type": "Role"
         }
       ]
     },
@@ -731,8 +867,33 @@
           "type": "Role"
         },
         {
+          "id": "ea8291d3-4b9a-44b5-bc3a-6cea3026dc79",
+          "type": "Role"
+        },
+        {
+          "id": "7e4e1300-e1b9-4102-88ba-f0cb6e6d5974",
+          "type": "Role"
+        },
+        {
+          "id": "a86d9824-b2b6-45f8-b042-16bc4922ed4e",
+          "type": "Role"
+        },
+        {
+          "id": "fc511a58-3adf-4d71-af24-00f13e35e479",
+          "type": "Role"
+        },
+        {
           "id": "63a677ce-818c-4409-9d12-5c6d2e2a6bfe",
           "type": "Scope"
+        }
+      ]
+    },
+    {
+      "resourceAppId": "09abbdfd-ed23-44ee-a2d9-a627aa1c90f3",
+      "resourceAccess": [
+        {
+          "id": "68067c9d-a1be-4603-b095-3eaf54a42510",
+          "type": "Role"
         }
       ]
     }

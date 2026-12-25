@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { LockPerson } from '@mui/icons-material'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 import { useRouter } from 'next/router'
 import { useMemo } from 'react'
@@ -14,8 +14,11 @@ const Page = () => {
     queryKey: 'ListMFAUsers',
     cacheName: 'MFAState',
     syncTitle: 'Sync MFA Report',
+    syncConfirmText:
+      "Sync the MFA report? On tenants without Entra ID P1 this also looks up each user's MFA methods one at a time, at most once every 7 days, so it can take a while on large tenants.",
     allowToggle: false,
     defaultCached: true,
+    serverPagination: true,
   })
 
   const simpleColumns = [
@@ -28,6 +31,10 @@ const Page = () => {
     'CoveredBySD',
     'CoveredByCA',
     'MFAMethods',
+    'PhoneMFA',
+    'DefaultMethod',
+    'SmsVoiceProvider',
+    'MethodsCheckedAt',
     'CAPolicies',
     'IsAdmin',
     'UserType',
@@ -67,6 +74,27 @@ const Page = () => {
       value: [{ id: 'IsAdmin', value: 'Yes' }],
       type: 'column',
     },
+    {
+      filterName: 'Phone-only MFA',
+      value: [{ id: 'PhoneMFA', value: 'Phone only' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Phone-only admins',
+      value: [
+        { id: 'PhoneMFA', value: 'Phone only' },
+        { id: 'IsAdmin', value: 'Yes' },
+      ],
+      type: 'column',
+    },
+    {
+      filterName: 'Phone MFA, no SMS or voice provider',
+      value: [
+        { id: 'PhoneMFA', value: 'Phone' },
+        { id: 'SmsVoiceProvider', value: 'None' },
+      ],
+      type: 'column',
+    },
   ]
 
   const urlFilters = useMemo(() => {
@@ -85,7 +113,7 @@ const Page = () => {
     {
       label: 'Set Per-User MFA',
       type: 'POST',
-      icon: <LockPerson />,
+      icon: <CippIcons.LockPerson />,
       url: '/api/ExecPerUserMFA',
       data: { userId: 'ID', userPrincipalName: 'UPN' },
       fields: [
@@ -113,17 +141,22 @@ const Page = () => {
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
         apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         simpleColumns={simpleColumns}
         filters={filters}
         actions={actions}
         dataSourceControls={reportDB.controls}
         initialFilters={urlFilters}
+        // Paged cache reads arrive in table walk order, not sorted like the unpaged report.
+        defaultSorting={[{ id: 'UPN', desc: false }]}
       />
       {reportDB.syncDialog}
     </>
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>
+)
 export default Page

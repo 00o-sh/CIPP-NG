@@ -1,10 +1,13 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { Book, Palette } from '@mui/icons-material'
-import { TrashIcon } from '@heroicons/react/24/outline'
 import { CippDeployCompliancePolicyDrawer } from '../../../../components/CippComponents/CippDeployCompliancePolicyDrawer.jsx'
 import { PermissionButton } from '../../../../utils/permissions'
 import { useSettings } from '../../../../hooks/use-settings'
+import { tenantScope } from '../../../../utils/tenant-selection'
+import { getRowTenant } from '../../../../utils/resolve-row-templates'
 
 const Page = () => {
   const pageTitle = 'Sensitivity Labels'
@@ -16,18 +19,26 @@ const Page = () => {
     {
       label: 'Create template based on label',
       type: 'POST',
-      icon: <Book />,
+      icon: <CippIcons.Book />,
       url: '/api/AddSensitivityLabelTemplate',
-      dataFunction: (data) => {
-        return { ...data }
+      // One request per label; the source tenantFilter must ride on each so the backend can swap
+      // that tenant's domains for %defaultdomain%.
+      customDataformatter: (row) => {
+        const withTenant = (label) => ({
+          ...tenantScope(getRowTenant(label, tenantFilter)),
+          ...label,
+        })
+        return Array.isArray(row) ? row.map(withTenant) : withTenant(row)
       },
-      confirmText: 'Are you sure you want to create a template based on this sensitivity label?',
-      hideBulk: true,
+      confirmText: (row) =>
+        Array.isArray(row)
+          ? `Are you sure you want to create templates based on these ${row.length} sensitivity labels?`
+          : 'Are you sure you want to create a template based on this sensitivity label?',
     },
     {
       label: 'Set Label Color',
       type: 'POST',
-      icon: <Palette />,
+      icon: <CippIcons.Palette />,
       url: '/api/EditSensitivityLabel',
       data: {
         Identity: 'Guid',
@@ -49,7 +60,7 @@ const Page = () => {
     {
       label: 'Delete Label',
       type: 'POST',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       url: '/api/RemoveSensitivityLabel',
       data: {
         Identity: 'Guid',
@@ -114,5 +125,10 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout allTenantsSupport={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
 export default Page

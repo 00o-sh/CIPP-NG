@@ -1,4 +1,5 @@
 import { Button, SvgIcon } from "@mui/material";
+import { CippIcons } from "../../../utils/icon-registry"
 import { CippTablePage } from "../../../components/CippComponents/CippTablePage.jsx";
 import { CippApiDialog } from "../../../components/CippComponents/CippApiDialog";
 import { useCippGDAPTrace } from "../../../components/CippSettings/CippGDAP/CippGDAPTrace";
@@ -6,89 +7,131 @@ import { Layout as DashboardLayout } from "../../../layouts/index";
 import { TabbedLayout } from "../../../layouts/TabbedLayout";
 import tabOptions from "./tabOptions";
 import { useDialog } from "../../../hooks/use-dialog";
-import {
-  Sync,
-  Block,
-  PlayArrow,
-  RestartAlt,
-  Delete,
-  Add,
-  Refresh,
-  VpnKey,
-} from "@mui/icons-material";
 import cacheTypes from "../../../data/CIPPDBCacheTypes.json";
+import { ApiGetCall } from "../../../api/ApiCall.jsx";
+import { usePermissions } from "../../../hooks/use-permissions";
 
 const Page = () => {
   const pageTitle = "Tenants - Backend";
   const createDialog = useDialog();
   const { ref: gdapRef, traceGdapAction, CippGDAPTrace } = useCippGDAPTrace();
+  const { checkRoles } = usePermissions();
+
+  const featureFlags = ApiGetCall({
+    url: "/api/ListFeatureFlags",
+    queryKey: "featureFlags",
+    staleTime: 600000,
+  });
+  const multiPartnerEnabled =
+    Array.isArray(featureFlags.data) &&
+    featureFlags.data.some((flag) => flag.Id === "MultiPartner" && flag.Enabled === true);
 
   const actions = [
     {
       label: "Exclude Tenants",
       type: "POST",
       url: "/api/ExecExcludeTenant?AddExclusion=true",
-      icon: <Block />,
+      icon: <CippIcons.Block />,
       data: { value: "customerId" },
       confirmText: "Are you sure you want to exclude [displayName]?",
       multiPost: false,
-      condition: (row) => row.displayName !== "*Partner Tenant",
+      condition: (row) => !(row.isPartnerTenantRow === true || row.displayName?.startsWith("*Partner Tenant")),
     },
     {
       label: "Include Tenants",
       type: "POST",
       url: "/api/ExecExcludeTenant?RemoveExclusion=true",
-      icon: <Add />,
+      icon: <CippIcons.Add />,
       data: { value: "customerId" },
       confirmText: "Are you sure you want to include [displayName]?",
       multiPost: false,
-      condition: (row) => row.displayName !== "*Partner Tenant",
+      condition: (row) => !(row.isPartnerTenantRow === true || row.displayName?.startsWith("*Partner Tenant")),
     },
     {
       label: "Refresh CPV Permissions",
       type: "POST",
       url: "/api/ExecCPVPermissions",
-      icon: <PlayArrow />,
+      icon: <CippIcons.PlayArrow />,
       data: { tenantFilter: "customerId" },
       confirmText: "Are you sure you want to refresh the CPV permissions for [displayName]?",
       multiPost: false,
-      condition: (row) =>
-        row.displayName !== "*Partner Tenant" && row.delegatedPrivilegeStatus !== "directTenant",
+      condition: (row) => row.delegatedPrivilegeStatus !== "directTenant",
     },
     {
       label: "Re-authenticate Connection",
       link: "/onboardingv2?selectedOption=AddTenant&tenantType=Direct",
-      icon: <VpnKey />,
+      icon: <CippIcons.Key />,
       condition: (row) => row.delegatedPrivilegeStatus === "directTenant",
     },
     {
       label: "Reset CPV Permissions",
       type: "POST",
       url: "/api/ExecCPVPermissions?&ResetSP=true",
-      icon: <RestartAlt />,
+      icon: <CippIcons.RestartAlt />,
       data: { tenantFilter: "customerId" },
       confirmText:
         "Are you sure you want to reset the CPV permissions for [displayName]? (This will delete the Service Principal and re-add it.)",
       multiPost: false,
       condition: (row) =>
-        row.displayName !== "*Partner Tenant" && row.delegatedPrivilegeStatus !== "directTenant",
+        !(row.isPartnerTenantRow === true || row.displayName?.startsWith("*Partner Tenant")) && row.delegatedPrivilegeStatus !== "directTenant",
+    },
+    {
+      label: "Reassign Owning Partner",
+      type: "POST",
+      url: "/api/ExecAssignPartnerTenant",
+      icon: <CippIcons.SwapHoriz />,
+      data: { customerId: "customerId" },
+      confirmText:
+        "Select the partner tenant that should own [displayName]. The new partner must have an active GDAP relationship with this tenant.",
+      multiPost: false,
+      hideBulk: true,
+      fields: [
+        {
+          type: "autoComplete",
+          name: "partnerTenantId",
+          label: "New Owning Partner",
+          multiple: false,
+          creatable: false,
+          required: true,
+          api: {
+            url: "/api/ListPartnerTenants",
+            labelField: "displayName",
+            valueField: "partnerTenantId",
+            dataKey: "Results",
+            queryKey: "partnerTenants",
+          },
+        },
+      ],
+      customDataformatter: (rowData, actionData, formData) => ({
+        customerId: rowData?.customerId,
+        partnerTenantId: formData.partnerTenantId?.value || formData.partnerTenantId,
+      }),
+      condition: (row) =>
+        multiPartnerEnabled &&
+        checkRoles(["superadmin"]) &&
+        !(row.isPartnerTenantRow === true || row.displayName?.startsWith("*Partner Tenant")) &&
+        row.isPartnerTenantRow !== true &&
+        row.delegatedPrivilegeStatus !== "directTenant" &&
+        // knownPartners is a comma-joined GUID list; only offer reassignment when
+        // more than one partner holds an active relationship with this customer.
+        String(row.knownPartners ?? "").split(",").filter(Boolean).length > 1,
     },
     {
       label: "Remove Tenant",
       type: "POST",
       url: "/api/ExecRemoveTenant",
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       data: { TenantID: "customerId" },
       confirmText:
         "Are you sure you want to remove [displayName]? If this is a Direct Tenant, this will no longer be accessible until you add it via the Setup Wizard.",
       multiPost: false,
-      condition: (row) => row.displayName !== "*Partner Tenant",
+      condition: (row) => !(row.isPartnerTenantRow === true || row.displayName?.startsWith("*Partner Tenant")),
     },
     {
       label: "Refresh CIPPDB Cache",
       type: "GET",
       url: "/api/ExecCIPPDBCache",
-      icon: <Refresh />,
+      icon: <CippIcons.Refresh />,
       data: { Name: "Name", TenantFilter: "customerId" },
       confirmText: "Select the cache type to refresh for [displayName]:",
       multiPost: false,
@@ -129,6 +172,7 @@ const Page = () => {
       "delegatedPrivilegeStatus",
       "directTenantUserPrincipalName",
       "directTenantAuthDate",
+      ...(multiPartnerEnabled ? ["partnerTenantId", "partnerAssignmentMode", "knownPartners"] : []),
       "Excluded",
       "ExcludeDate",
       "ExcludeUser",
@@ -140,6 +184,7 @@ const Page = () => {
     "displayName",
     "defaultDomainName",
     "delegatedPrivilegeStatus",
+    ...(multiPartnerEnabled ? ["partnerTenantId"] : []),
     "Excluded",
     "ExcludeDate",
     "ExcludeUser",
@@ -189,7 +234,7 @@ const Page = () => {
             onClick={createDialog.handleOpen}
           >
             <SvgIcon fontSize="small" style={{ marginRight: 4 }}>
-              <Sync />
+              <CippIcons.Sync />
             </SvgIcon>
             Force Refresh
           </Button>
@@ -207,12 +252,13 @@ const Page = () => {
           },
         ]}
         api={{
-          url: "/api/ListTenants",
+          url: "/api/ExecTenantRefresh",
           confirmText:
             "This will refresh the tenant and update the tenant details. This can be used to force a tenant to reappear in the list. Run this with no Tenant Filter to refresh all tenants.",
-          type: "GET",
-          data: { TriggerRefresh: "!true" },
+          type: "POST",
+          data: {},
           replacementBehaviour: "removeNulls",
+          relatedQueryKeys: ["tenants-table", "TenantSelector"],
         }}
       />
       <CippGDAPTrace ref={gdapRef} />
@@ -221,7 +267,7 @@ const Page = () => {
 };
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 );

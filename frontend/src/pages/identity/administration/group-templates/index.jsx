@@ -1,8 +1,11 @@
 import { Button } from "@mui/material";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
 import { Layout as DashboardLayout } from "../../../../layouts/index";
-import { AddBox, RocketLaunch, Delete, GitHub, Edit } from "@mui/icons-material";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "../groups/tabOptions.json";
 import Link from "next/link";
+import { CippDeployGroupTemplateDrawer } from "../../../../components/CippComponents/CippDeployGroupTemplateDrawer";
 import { ApiGetCall } from "../../../../api/ApiCall";
 import { CippPropertyListCard } from "../../../../components/CippCards/CippPropertyListCard";
 import { getCippTranslation } from "../../../../utils/get-cipp-translation";
@@ -20,14 +23,14 @@ const Page = () => {
     {
       label: "Edit Template",
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       link: "/identity/administration/group-templates/edit?id=[GUID]",
     },
     {
       label: "Save to GitHub",
       type: "POST",
       url: "/api/ExecCommunityRepo",
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: "UploadTemplate",
         GUID: "GUID",
@@ -71,7 +74,7 @@ const Page = () => {
       label: "Delete Template",
       type: "POST",
       url: "/api/RemoveGroupTemplate",
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       data: {
         ID: "GUID",
       },
@@ -115,12 +118,10 @@ const Page = () => {
       actions={actions}
       cardButton={
         <>
-          <Button component={Link} href="group-templates/add" startIcon={<AddBox />}>
+          <Button component={Link} href="group-templates/add" startIcon={<CippIcons.AddBox />}>
             Add Group Template
           </Button>
-          <Button component={Link} href="group-templates/deploy" startIcon={<RocketLaunch />}>
-            Deploy Group Template
-          </Button>
+          <CippDeployGroupTemplateDrawer requiredPermissions={["Identity.Group.ReadWrite"]} />
         </>
       }
       offCanvas={offCanvas}
@@ -129,6 +130,12 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout usesTenant={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
+;
 
 export default Page;

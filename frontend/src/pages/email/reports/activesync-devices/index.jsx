@@ -1,71 +1,120 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { Block, CheckCircle } from '@mui/icons-material'
-import { TrashIcon } from '@heroicons/react/24/outline'
+import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 
 const Page = () => {
+  const reportDB = useCippReportDB({
+    apiUrl: '/api/ListActiveSyncDevices',
+    queryKey: 'ListActiveSyncDevices',
+    cacheName: 'MobileDevices',
+    syncTitle: 'Sync Mobile Devices',
+    allowToggle: true,
+    defaultCached: false,
+    serverPagination: true,
+  })
+
   const actions = [
     {
       label: 'Allow Device',
-      type: 'GET',
-      icon: <CheckCircle />,
+      type: 'POST',
+      icon: <CippIcons.CheckCircle />,
       url: '/api/ExecMailboxMobileDevices',
       data: {
-        Userid: 'userPrincipalName',
+        Userid: 'primarySmtpAddress',
         deviceid: 'deviceID',
         guid: 'Guid',
         Quarantine: false,
         Delete: false,
       },
       confirmText:
-        'Are you sure you want to allow the device [deviceFriendlyName] for [userPrincipalName]?',
+        'Are you sure you want to allow the device [deviceFriendlyName] for [userDisplayName] ([primarySmtpAddress])?',
       multiPost: false,
       condition: (row) => row.deviceAccessState !== 'Allowed',
     },
     {
       label: 'Block Device',
-      type: 'GET',
-      icon: <Block />,
+      type: 'POST',
+      icon: <CippIcons.Block />,
       url: '/api/ExecMailboxMobileDevices',
       data: {
-        Userid: 'userPrincipalName',
+        Userid: 'primarySmtpAddress',
         deviceid: 'deviceID',
         guid: 'Guid',
         Quarantine: true,
         Delete: false,
       },
       confirmText:
-        'Are you sure you want to block the device [deviceFriendlyName] for [userPrincipalName]?',
+        'Are you sure you want to block the device [deviceFriendlyName] for [userDisplayName] ([primarySmtpAddress])?',
       multiPost: false,
       condition: (row) => row.deviceAccessState !== 'Blocked',
     },
     {
       label: 'Delete Device',
-      type: 'GET',
-      icon: <TrashIcon />,
+      type: 'POST',
+      icon: <CippIcons.Delete />,
       url: '/api/ExecMailboxMobileDevices',
       data: {
-        Userid: 'userPrincipalName',
+        Userid: 'primarySmtpAddress',
         deviceid: 'deviceID',
         guid: 'Guid',
         Quarantine: false,
         Delete: true,
       },
       confirmText:
-        'Are you sure you want to delete the device [deviceFriendlyName] for [userPrincipalName]? This action cannot be undone.',
+        'Are you sure you want to delete the device [deviceFriendlyName] for [userDisplayName] ([primarySmtpAddress])? This action cannot be undone.',
       multiPost: false,
     },
   ]
 
   return (
-    <CippTablePage
-      title="ActiveSync Devices"
-      apiUrl="/api/ListActiveSyncDevices"
-      actions={actions}
-      offCanvas={{
-        extendedInfoFields: [
+    <>
+      <CippTablePage
+        title="ActiveSync Devices"
+        apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
+        queryKey={reportDB.resolvedQueryKey}
+        dataSourceControls={reportDB.controls}
+        filters={[
+          {
+            filterName: 'Quarantined',
+            value: [{ id: 'deviceAccessState', value: 'Quarantined' }],
+            type: 'column',
+          },
+          {
+            filterName: 'Blocked',
+            value: [{ id: 'deviceAccessState', value: 'Blocked' }],
+            type: 'column',
+          },
+        ]}
+        actions={actions}
+        offCanvas={{
+          extendedInfoFields: [
+            'userDisplayName',
+            'primarySmtpAddress',
+            'deviceFriendlyName',
+            'deviceModel',
+            'deviceOS',
+            'deviceType',
+            'clientType',
+            'clientVersion',
+            'deviceAccessState',
+            'deviceAccessStateReason',
+            'deviceAccessControlRule',
+            'mailboxAccessList',
+            'firstSyncTime',
+            'lastSyncAttemptTime',
+            'lastSuccessSync',
+            'syncInfoNote',
+            'deviceID',
+          ],
+          actions: actions,
+        }}
+        simpleColumns={[
+          ...reportDB.cacheColumns.filter((c) => c === 'Tenant'),
           'userDisplayName',
-          'userPrincipalName',
+          'primarySmtpAddress',
           'deviceFriendlyName',
           'deviceModel',
           'deviceOS',
@@ -73,33 +122,21 @@ const Page = () => {
           'clientType',
           'clientVersion',
           'deviceAccessState',
+          'deviceAccessStateReason',
+          'mailboxAccessList',
           'firstSyncTime',
           'lastSyncAttemptTime',
           'lastSuccessSync',
-          'syncInfoNote',
-          'deviceID',
-        ],
-        actions: actions,
-      }}
-      simpleColumns={[
-        'userDisplayName',
-        'userPrincipalName',
-        'deviceFriendlyName',
-        'deviceModel',
-        'deviceOS',
-        'deviceType',
-        'clientType',
-        'clientVersion',
-        'deviceAccessState',
-        'firstSyncTime',
-        'lastSyncAttemptTime',
-        'lastSuccessSync',
-      ]}
-    />
+          ...reportDB.cacheColumns.filter((c) => c !== 'Tenant'),
+        ]}
+      />
+      {reportDB.syncDialog}
+    </>
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>
+)
 
 export default Page
-

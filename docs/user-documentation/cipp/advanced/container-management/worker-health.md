@@ -1,6 +1,6 @@
 # Worker Health
 
-The Worker Health page is a real-time monitoring dashboard for the CIPP API container. It surfaces the state of the container's worker pools, the background job queue, resource usage, historical performance trends, the internal test-data cache, and the timing of the container's most recent startup. It is intended for diagnosing performance and capacity issues on a self-hosted CIPP instance. While the page is open it refreshes automatically: the live snapshot every few seconds, with historical trends and cache diagnostics on their own longer intervals.
+The Worker Health page is a real-time monitoring dashboard for the CIPP API container. It surfaces the state of the container's worker pools, the background job queue, resource usage, historical performance trends, the internal test-data cache, and the timing of the container's most recent startup. It is intended for diagnosing performance and capacity issues on your CIPP instance, whether self-hosted or CyberDrain-hosted. While the page is open it refreshes automatically: the live snapshot every few seconds, with historical trends and cache diagnostics on their own longer intervals.
 
 ## Page Controls
 
@@ -27,6 +27,19 @@ At the top of the page, a bar of key indicators gives an at-a-glance view of the
 | CPU          | Container and application CPU usage.                                                                    |
 
 Below the indicator bar, a compact stats panel breaks the same areas down in more detail: the HTTP and BG pools (size, busy count, invocations, utilisation, average duration, and faults); Jobs (running, queued, completed, failed, and skipped); the Limiter (active/maximum, waiting, and throttle status); Memory (container used and limit, application RSS, other processes, GC heap, committed, GC limit, usage percentage, and garbage-collection counts); and CPU (container, application, and other). Any figure that crosses a warning threshold is shown in red. Skipped is never one of them, because a skipped job is a stale queue entry rather than a failure.
+
+## Threads
+
+A card between the status panel and the worker tables reports the container process's OS thread count, alongside the pooled workers and processors it is measured against. The header repeats the thread count as a chip, next to a summary of pooled workers across the available processors.
+
+| Statistic     | Description                                            |
+| ------------- | ------------------------------------------------------- |
+| Processors    | The number of processors available to the container.    |
+| HTTP Workers  | The size of the HTTP worker pool.                        |
+| BG Workers    | The size of the background worker pool.                  |
+| Total Workers | The combined size of both worker pools.                  |
+
+Where the process reports a state breakdown, a row of chips below shows how many threads are currently in each state, for example Wait or Running. A thread count far above the combined worker pool size is worth investigating as a possible leak.
 
 ## Worker Pools
 

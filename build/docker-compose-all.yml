@@ -12,11 +12,21 @@
 #
 # -p cipp keeps the project name stable regardless of the directory the command is run from.
 #
+# --pull always leaves the previous image dangling on each update; run `docker image prune -f` now and then.
+#
 # Ports: 5196 CRAFT (browse the app here), 3000 Next.js dev, 6006 Storybook, 10000-10002 azurite.
+# Cap container logs so CRAFT_VERBOSE output can't grow the Docker VM disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "3"
+
 services:
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:latest
     container_name: cipp-azurite
+    logging: *logging
     restart: unless-stopped
     # The prestart guard empties regenerable cache tables when the LokiJS file has
     # grown past the point where azurite can load it without OOM crash-looping.
@@ -37,9 +47,11 @@ services:
       - "127.0.0.1:10002:10002"
     environment:
       - AZURITE_ACCOUNTS=devstoreaccount1:Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
-      - NODE_OPTIONS=--max-old-space-size=8192
+      - NODE_OPTIONS=--max-old-space-size=8192 --require /azurite-table-partition.js --require /azurite-perf.js
     volumes:
       - cipp-ng_azurite-data:/workspace
+      - ./tools/azurite-table-partition.js:/azurite-table-partition.js:ro
+      - ./tools/azurite-perf.js:/azurite-perf.js:ro
       - ./tools/azurite-prestart.js:/azurite-prestart.js:ro
     networks:
       - cipp-network
@@ -61,7 +73,7 @@ services:
     container_name: cipp-manifests
     command: >
       sh -c 'set -e; mkdir -p /out;
-      for m in CIPPStandards CIPPAlerts CIPPTests CIPPDB CippExtensions CIPPActivityTriggers; do
+      for m in CIPPStandards CIPPAlerts CIPPBaselines CIPPTests CIPPDB CippExtensions CIPPPwPush CIPPActivityTriggers; do
       cp -f "/src/$$m/$$m.psd1" "/out/$$m.psd1"; done'
     volumes:
       - ../backend/Modules:/src:ro
@@ -81,12 +93,14 @@ services:
     image: ghcr.io/cyberdrain/craft:dev
     platform: linux/amd64
     container_name: cipp-api
+    logging: *logging
     restart: unless-stopped
     ports:
       - "127.0.0.1:5196:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - CRAFT_VERBOSE=true
+      - CRAFT_API_EGRESS_LIMIT_ENABLED=true
       - App__Setup__Enabled=false
       # Where the SearchDocs MCP tool finds the docs. Only needed in dev: the image puts them
       # at $CIPPRootPath/Docs, which Get-CippDocsRoot probes by default.
@@ -114,6 +128,8 @@ services:
       - App__Worker__DevExpandModules__3=CIPPDB
       - App__Worker__DevExpandModules__4=CippExtensions
       - App__Worker__DevExpandModules__5=CIPPActivityTriggers
+      - App__Worker__DevExpandModules__6=CIPPBaselines
+      - App__Worker__DevExpandModules__7=CIPPPwPush
       # The Next.js dev server runs in a container, if using windows bind mounts are too slow for node_modules
       # you should use the other docker compose file without the frontend container and run the frontend dev server on the host using the start script
       - CRAFT_DEV_FRONTEND_URL=http://cipp-frontend:3000
@@ -123,6 +139,13 @@ services:
       #- REGION_NAME=eastus
     volumes:
       - ./config/appsettings.Local.Development.json:/app/appsettings.Development.json:ro
+      # Optional Proxyman TLS trust. We proxy at the SYSTEM level, so Docker routes this
+      # container's outbound HTTPS through Proxyman, which re-signs certs — the distroless
+      # runtime must trust Proxyman's CA or all Graph/token calls fail. When build/.env sets
+      # CIPP_API_CA_MOUNT (written by build/tools/Export-ProxymanCert.ps1) this mounts the
+      # combined roots+Proxyman bundle OVER the image root store; unset, it is a /dev/null
+      # no-op so contributors without Proxyman are unaffected. See docs in Export-ProxymanCert.ps1.
+      - "${CIPP_API_CA_MOUNT:-/dev/null:/dev/null:ro}"
       # Live backend source. rw because runtime permission extraction writes
       # Config/function-permissions.json back into the repo (gitignored).
       - ../backend:/app/API
@@ -142,9 +165,11 @@ services:
       # the .psm1 stub) still comes from the bind mount above, so PS edits stay live.
       - ./.devmanifests/CIPPStandards.psd1:/app/API/Modules/CIPPStandards/CIPPStandards.psd1
       - ./.devmanifests/CIPPAlerts.psd1:/app/API/Modules/CIPPAlerts/CIPPAlerts.psd1
+      - ./.devmanifests/CIPPBaselines.psd1:/app/API/Modules/CIPPBaselines/CIPPBaselines.psd1
       - ./.devmanifests/CIPPTests.psd1:/app/API/Modules/CIPPTests/CIPPTests.psd1
       - ./.devmanifests/CIPPDB.psd1:/app/API/Modules/CIPPDB/CIPPDB.psd1
       - ./.devmanifests/CippExtensions.psd1:/app/API/Modules/CippExtensions/CippExtensions.psd1
+      - ./.devmanifests/CIPPPwPush.psd1:/app/API/Modules/CIPPPwPush/CIPPPwPush.psd1
       - ./.devmanifests/CIPPActivityTriggers.psd1:/app/API/Modules/CIPPActivityTriggers/CIPPActivityTriggers.psd1
     develop:
       watch:
@@ -174,6 +199,7 @@ services:
     image: node:22-slim
     platform: linux/amd64
     container_name: cipp-frontend
+    logging: *logging
     restart: unless-stopped
     working_dir: /app
     # npx next dev instead of `yarn run dev`: the repo's dev script binds 127.0.0.1,
@@ -183,10 +209,17 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       - CHOKIDAR_USEPOLLING=true # Watch for file changes so the dev server reloads when frontend source files change
+      # Optional Proxyman TLS trust for yarn/npm fetches. The system proxy re-signs the
+      # registry's cert, so a fresh `yarn install` fails with SELF_SIGNED_CERT_IN_CHAIN
+      # unless Node trusts Proxyman's CA. build/.env sets CIPP_NODE_CA to the mounted
+      # bundle path when enabled; empty (default) is a no-op Node ignores silently.
+      - NODE_EXTRA_CA_CERTS=${CIPP_NODE_CA:-}
     volumes:
       - ../frontend:/app
       - cipp-frontend_node_modules:/app/node_modules
       - cipp-frontend_out_dev:/app/out/dev
+      # Paired with NODE_EXTRA_CA_CERTS above; /dev/null no-op when CIPP_NODE_CA_MOUNT is unset.
+      - "${CIPP_NODE_CA_MOUNT:-/dev/null:/dev/null:ro}"
     # cipp-storybook shares this container's node_modules volume and must not run its own
     # `yarn install` against it. A TCP connect to the dev server is the signal that install
     # finished AND next dev is listening — cheap, and it doesn't wait on a route compile the
@@ -215,6 +248,7 @@ services:
     image: node:22-slim
     platform: linux/amd64
     container_name: cipp-storybook
+    logging: *logging
     restart: unless-stopped
     working_dir: /app
     # No yarn install here — cipp-frontend owns that for the shared node_modules volume, and
@@ -234,10 +268,13 @@ services:
     environment:
       - CHOKIDAR_USEPOLLING=true # story/source edits trigger a rebuild over the bind mount
       - NODE_OPTIONS=--max-old-space-size=4096
+      # Optional Proxyman TLS trust (playwright/npx fetches); see cipp-frontend above.
+      - NODE_EXTRA_CA_CERTS=${CIPP_NODE_CA:-}
     volumes:
       - ../frontend:/app
       - cipp-frontend_node_modules:/app/node_modules
       - cipp-storybook_playwright:/root/.cache/ms-playwright
+      - "${CIPP_NODE_CA_MOUNT:-/dev/null:/dev/null:ro}"
     depends_on:
       cipp-frontend:
         condition: service_healthy

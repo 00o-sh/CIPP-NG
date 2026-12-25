@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import {
   Badge,
   Box,
@@ -9,14 +10,53 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { Circle, Timeline } from '@mui/icons-material'
 import { useQueryClient } from '@tanstack/react-query'
 import { CippOffCanvas } from './CippOffCanvas'
 import { ApiGetCall } from '../../api/ApiCall'
+import { useCraftJobEvents } from '../../hooks/use-craft-events'
+import { fromCraftRun } from '../../utils/craft-run'
 
 // Terminal states, i.e. nothing more will happen to this queue.
 const isFinished = (status) =>
   ['Completed', 'Failed', 'Completed (with errors)', 'Not found'].includes(status)
+
+const sameId = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+
+/**
+ * Put one queue's pushed entry in place and re-derive the roll-up as ListCippQueues does: summed task
+ * counts, and the least complete state across the set.
+ */
+export const withQueue = (old, queueId, entry) => {
+  const queues = old.Queues ?? []
+  const known = queues.some((q) => sameId(q.QueueId, queueId))
+  const next = known
+    ? queues.map((q) => (sameId(q.QueueId, queueId) ? { ...q, ...entry } : q))
+    : [...queues, { ...entry, QueueId: queueId }]
+  const sum = (field) => next.reduce((total, q) => total + (Number(q[field]) || 0), 0)
+  const running = next.filter((q) => !isFinished(q.Status)).length
+  const failed = next.filter((q) => ['Failed', 'Completed (with errors)'].includes(q.Status)).length
+  const totalTasks = sum('TotalTasks')
+  const completedTasks = sum('CompletedTasks')
+  return {
+    ...old,
+    Queues: next,
+    MissingQueueIds: (old.MissingQueueIds ?? []).filter((id) => !sameId(id, queueId)),
+    Summary: {
+      ...old.Summary,
+      FoundQueues: next.length,
+      RunningQueues: running,
+      FailedQueues: failed,
+      CompletedQueues: next.length - running - next.filter((q) => q.Status === 'Failed').length,
+      TotalTasks: totalTasks,
+      CompletedTasks: completedTasks,
+      RunningTasks: sum('RunningTasks'),
+      FailedTasks: sum('FailedTasks'),
+      PercentComplete: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 1000) / 10 : 0,
+      IsComplete: running === 0,
+      Status: running ? 'Running' : failed ? 'Completed (with errors)' : 'Completed',
+    },
+  }
+}
 
 const statusColour = (status) => {
   if (status === 'Completed') return 'success.main'
@@ -35,7 +75,16 @@ const statusColour = (status) => {
  * invalidated once, so the page showing the data refreshes itself rather than leaving the admin
  * looking at pre-sync numbers.
  */
-export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], label = 'Sync' }) => {
+export const CippMultiQueueTracker = ({
+  queueIds = [],
+  relatedQueryKeys = [],
+  label = 'Sync',
+  details = null,
+  title = 'Sync Status',
+  // What one queue is, for the counts: a cache for a report sync.
+  unit = 'cache',
+  onComplete,
+}) => {
   const queryClient = useQueryClient()
   const [canvasVisible, setCanvasVisible] = useState(false)
   const [hasInvalidated, setHasInvalidated] = useState(false)
@@ -43,6 +92,15 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
   const ids = Array.isArray(queueIds) ? queueIds.filter(Boolean) : []
   const idKey = ids.join(',')
 
+  const connected = useCraftJobEvents(ids, (frame) => {
+    if (!frame.data) {
+      polling.refetch()
+      return
+    }
+    queryClient.setQueryData([`CippQueues-${idKey || 'none'}`], (old) =>
+      old ? withQueue(old, frame.jobId, fromCraftRun(frame.data)) : old
+    )
+  })
   const polling = ApiGetCall({
     url: '/api/ListCippQueues',
     data: { QueueIds: idKey },
@@ -51,7 +109,12 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
     // TanStack Query v5 hands this callback the Query object, not the data. Reading the data
     // off query.state is what makes the interval actually return false on completion - with
     // the v4 (data) signature the status is never found and the poll runs forever.
-    refetchInterval: (query) => (isFinished(query?.state?.data?.Summary?.Status) ? false : 3000),
+    // A tenant-restricted caller gets no live events for these runs, so it polls the narrowed status.
+    refetchInterval: (query) =>
+      isFinished(query?.state?.data?.Summary?.Status) ||
+      (connected && !query?.state?.data?.Queues?.some((queue) => queue.Polled))
+        ? false
+        : 3000,
     refetchOnWindowFocus: false,
     staleTime: 0,
   })
@@ -66,8 +129,9 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
     relatedQueryKeys.filter(Boolean).forEach((key) => {
       queryClient.invalidateQueries({ queryKey: [key] })
     })
+    onComplete?.()
     setHasInvalidated(true)
-  }, [finished, hasInvalidated, ids.length, relatedQueryKeys, queryClient])
+  }, [finished, hasInvalidated, ids.length, relatedQueryKeys, queryClient, onComplete])
 
   // A new set of queues means a new run: allow the refresh to fire again.
   useEffect(() => {
@@ -79,13 +143,13 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
   const percent = summary?.PercentComplete ?? 0
   const tooltip = finished
     ? `${label} ${summary?.Status?.toLowerCase() ?? 'finished'} — ${summary?.CompletedTasks ?? 0}/${summary?.TotalTasks ?? 0} tasks`
-    : `${label} running — ${percent}% (${summary?.CompletedTasks ?? 0}/${summary?.TotalTasks ?? 0} tasks across ${summary?.FoundQueues ?? ids.length} caches)`
+    : `${label} running — ${percent}% (${summary?.CompletedTasks ?? 0}/${summary?.TotalTasks ?? 0} tasks across ${summary?.FoundQueues ?? ids.length} ${unit}s)`
 
   return (
     <>
       <Tooltip title={tooltip}>
         <Badge
-          badgeContent={<Circle sx={{ fontSize: 8, color: statusColour(summary?.Status) }} />}
+          badgeContent={<CippIcons.Circle sx={{ fontSize: 8, color: statusColour(summary?.Status) }} />}
           overlap="circular"
           anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         >
@@ -101,14 +165,14 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
               },
             }}
           >
-            <Timeline />
+            <CippIcons.Timeline />
           </IconButton>
         </Badge>
       </Tooltip>
 
       <CippOffCanvas
         size="md"
-        title="Sync Status"
+        title={title}
         visible={canvasVisible}
         onClose={() => setCanvasVisible(false)}
       >
@@ -130,7 +194,7 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
             flexWrap: "wrap"
           }}>
             <Typography variant="body2">
-              <strong>Caches:</strong> {summary?.FoundQueues ?? 0} of {summary?.TotalQueues ?? 0}
+              <strong>{unit.charAt(0).toUpperCase() + unit.slice(1)}s:</strong> {summary?.FoundQueues ?? 0} of {summary?.TotalQueues ?? 0}
             </Typography>
             <Typography variant="body2">
               <strong>Tasks:</strong> {summary?.CompletedTasks ?? 0} / {summary?.TotalTasks ?? 0}
@@ -143,7 +207,7 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
             </Typography>
           </Stack>
 
-          <Typography variant="subtitle2">Per cache</Typography>
+          <Typography variant="subtitle2">Per {unit}</Typography>
           <Stack spacing={1}>
             {queues.map((queue) => (
               <Box
@@ -197,6 +261,8 @@ export const CippMultiQueueTracker = ({ queueIds = [], relatedQueryKeys = [], la
               </Typography>
             )}
           </Stack>
+
+          {details}
 
           {summary?.TotalQueues > summary?.FoundQueues && (
             <Typography variant="caption" sx={{

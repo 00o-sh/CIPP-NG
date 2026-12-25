@@ -37,7 +37,7 @@ Go to [management.cipp.app](https://management.cipp.app/)
 The screen will give you the DNS record you need to add at your DNS provider: a CNAME for a subdomain, or an A record for an apex (root) domain.
 
 {% hint style="warning" %}
-If a TXT record named `asuid.<your domain>` exists from a previous setup, remove it — domain-verification TXT records are no longer used, and a leftover one blocks validation.
+If a TXT record named `asuid.<your domain>` exists from a previous setup, remove it: domain-verification TXT records are no longer used, and a leftover one blocks validation.
 {% endhint %}
 {% endstep %}
 
@@ -89,3 +89,5 @@ The system will validate that the DNS record exists and provision a certificate.
 {% endstepper %}
 
 For more information see Microsoft's documentation at [https://learn.microsoft.com/en-us/azure/app-service/app-service-web-tutorial-custom-domain?tabs=root%2Cazurecli](https://learn.microsoft.com/en-us/azure/app-service/app-service-web-tutorial-custom-domain?tabs=root%2Cazurecli)
+
+

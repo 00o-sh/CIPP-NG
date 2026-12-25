@@ -1,12 +1,9 @@
 import { Drawer, Box, Button, IconButton, Typography, Divider } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry";
 import { CippPropertyListCard } from "../CippCards/CippPropertyListCard";
 import { getCippTranslation } from "../../utils/get-cipp-translation";
 import { getCippFormatting } from "../../utils/get-cipp-formatting";
 import { useMediaQuery, Grid } from "@mui/system";
-import CloseIcon from "@mui/icons-material/Close";
-import ArrowBackIosNewIcon from "@mui/icons-material/ArrowBackIosNew";
-import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import { renderUrlValue } from "../../utils/render-url-value";
 import { useHistoryDismiss } from "../../hooks/use-history-dismiss";
 
@@ -45,31 +42,25 @@ export const CippOffCanvas = (props) => {
     return renderUrlValue(value, field) ?? getCippFormatting(value, field, undefined, "both");
   };
 
+  const toInfoItem = (value, field, isArray) => {
+    const display = formatField(value, field, isArray);
+    return {
+      label: getCippTranslation(field),
+      value: display,
+      // the display is often a rendered node; copy its link or the plain-text formatting
+      copyValue: display?.props?.href ?? getCippFormatting(value, field, "text", false),
+    };
+  };
+
   const extendedInfo = extendedInfoFields.map((field) => {
     const value = field.split(".").reduce((acc, part) => acc && acc[part], extendedData);
-    if (value === undefined || value === null) {
-      if (extendedData?.[field] !== undefined && extendedData?.[field] !== null) {
-        return {
-          label: getCippTranslation(field),
-          value: formatField(extendedData[field], field, false),
-        };
-      } else {
-        return {
-          label: getCippTranslation(field),
-          value: "N/A",
-        };
-      }
-    } else if (Array.isArray(value)) {
-      return {
-        label: getCippTranslation(field),
-        value: formatField(value, field, true),
-      };
-    } else {
-      return {
-        label: getCippTranslation(field),
-        value: formatField(value, field, false),
-      };
+    if (value !== undefined && value !== null) {
+      return toInfoItem(value, field, Array.isArray(value));
     }
+    if (extendedData?.[field] !== undefined && extendedData?.[field] !== null) {
+      return toInfoItem(extendedData[field], field, false);
+    }
+    return { label: getCippTranslation(field), value: "N/A" };
   });
 
   const infoCard = (extendedInfo.length > 0 || actions?.length > 0) && (
@@ -85,7 +76,7 @@ export const CippOffCanvas = (props) => {
     </Grid>
   );
 
-  const SIZE_WIDTHS = { sm: 400, md: 600, lg: 800, xl: 1000 };
+  const SIZE_WIDTHS = { sm: 400, md: 600, lg: 800, xl: 1000, xxl: "90vw" };
   const drawerWidth = mdDown ? "100%" : (SIZE_WIDTHS[size] ?? 400);
   // Prev/next navigation exists on this drawer (row detail view); on phones the 24px
   // header arrows move to a 44px bottom bar in thumb reach.
@@ -122,7 +113,7 @@ export const CippOffCanvas = (props) => {
           {mdDown ? (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
               <IconButton onClick={onClose} aria-label="Back" sx={{ ml: -0.5 }}>
-                <ArrowBackIosNewIcon fontSize="small" />
+                <CippIcons.ArrowBackIosNew fontSize="small" />
               </IconButton>
               <Typography variant="h6" noWrap>
                 {title}
@@ -140,7 +131,7 @@ export const CippOffCanvas = (props) => {
                   size="small"
                   title="Previous row"
                 >
-                  <KeyboardArrowUpIcon />
+                  <CippIcons.KeyboardArrowUp />
                 </IconButton>
                 <IconButton
                   onClick={onNavigateDown}
@@ -148,13 +139,13 @@ export const CippOffCanvas = (props) => {
                   size="small"
                   title="Next row"
                 >
-                  <KeyboardArrowDownIcon />
+                  <CippIcons.KeyboardArrowDown />
                 </IconButton>
               </>
             )}
             {!mdDown && (
-              <IconButton onClick={onClose}>
-                <CloseIcon />
+              <IconButton onClick={onClose} aria-label="Close" title="Close">
+                <CippIcons.Close />
               </IconButton>
             )}
           </Box>
@@ -164,7 +155,7 @@ export const CippOffCanvas = (props) => {
           sx={{
             display: "flex",
             flexDirection: "column",
-            height: "calc(100vh - 73px)", // Account for header + divider
+            flexGrow: 1, // The Drawer paper is a flex column; fill whatever the header leaves
             minHeight: 0,
           }}
         >
@@ -177,7 +168,12 @@ export const CippOffCanvas = (props) => {
               minHeight: 0,
             }}
           >
-            <Grid container spacing={1} sx={{ flexGrow: 1 }}>
+            <Grid
+              container
+              spacing={1}
+              // stretched rows would split the spare height into a gap under the info card
+              sx={{ flexGrow: 1, alignContent: infoCard && children ? "flex-start" : undefined }}
+            >
               {actionsPosition !== "bottom" && infoCard}
               <Grid
                 size={{ xs: 12 }}
@@ -209,6 +205,8 @@ export const CippOffCanvas = (props) => {
                 p: 2,
                 flexShrink: 0,
                 mt: "auto",
+                maxHeight: "50vh",
+                overflowY: "auto",
               }}
             >
               {footer}
@@ -233,7 +231,7 @@ export const CippOffCanvas = (props) => {
               <Button
                 variant="outlined"
                 color="inherit"
-                startIcon={<KeyboardArrowUpIcon />}
+                startIcon={<CippIcons.KeyboardArrowUp />}
                 onClick={onNavigateUp}
                 disabled={!canNavigateUp}
                 sx={{ flex: 1, minHeight: 44, borderColor: "divider" }}
@@ -253,7 +251,7 @@ export const CippOffCanvas = (props) => {
               <Button
                 variant="outlined"
                 color="inherit"
-                endIcon={<KeyboardArrowDownIcon />}
+                endIcon={<CippIcons.KeyboardArrowDown />}
                 onClick={onNavigateDown}
                 disabled={!canNavigateDown}
                 sx={{ flex: 1, minHeight: 44, borderColor: "divider" }}

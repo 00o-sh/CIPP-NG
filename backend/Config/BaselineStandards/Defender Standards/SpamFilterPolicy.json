@@ -3,16 +3,19 @@
   "label": "Default Spam Filter Policy",
   "cat": "Defender Standards",
   "tag": [
-    "CIS M365 7.0.0 (2.1.6)",
+    "CIS M365 7.0.0 (2.1.14)",
     "NIST CSF 2.0 (DE.CM-09)",
     "mdo_spamaction",
     "mdo_highconfidencespamaction",
     "mdo_bulkspamaction",
     "mdo_phisspamacation",
     "mdo_highconfidencephishaction",
+    "mdo_bulkthreshold",
     "mdo_quarantineretentionperiod",
     "mdo_zapspam",
-    "mdo_zapphish"
+    "mdo_zapphish",
+    "CMMC (SI.L2-3.14.6)",
+    "NIST SP 800-171 (3.14.6)"
   ],
   "impact": "Low Impact",
   "helpText": "This creates a Spam filter policy. When the adopted policy is the built-in \"Default\", Exchange owns its scoping and no rule is graded or written.",
@@ -22,7 +25,7 @@
   "addedDate": "2024-03-25",
   "powershellEquivalent": "Set-HostedContentFilterPolicy or New-HostedContentFilterPolicy",
   "appliesToTest": [
-    "CIS_2_1_6"
+    "CIS_2_1_14"
   ],
   "recommendedBy": [
     "CIS"
@@ -31,6 +34,7 @@
     "EXCHANGE_S_STANDARD",
     "EXCHANGE_S_ENTERPRISE",
     "EXCHANGE_S_STANDARD_GOV",
+    "EXCHANGE_S_DESKLESS",
     "EXCHANGE_S_ENTERPRISE_GOV",
     "EXCHANGE_LITE"
   ],
@@ -82,6 +86,7 @@
     },
     "SpamQuarantineTag": {
       "type": "select",
+      "creatable": true,
       "multiple": false,
       "label": "Spam quarantine tag",
       "required": true,
@@ -140,6 +145,7 @@
     },
     "HighConfidenceSpamQuarantineTag": {
       "type": "select",
+      "creatable": true,
       "multiple": false,
       "label": "High confidence spam quarantine tag",
       "required": true,
@@ -198,6 +204,7 @@
     },
     "BulkQuarantineTag": {
       "type": "select",
+      "creatable": true,
       "multiple": false,
       "label": "Bulk quarantine tag",
       "required": true,
@@ -256,6 +263,7 @@
     },
     "PhishQuarantineTag": {
       "type": "select",
+      "creatable": true,
       "multiple": false,
       "label": "Phish quarantine tag",
       "required": true,
@@ -277,6 +285,7 @@
     },
     "HighConfidencePhishQuarantineTag": {
       "type": "select",
+      "creatable": true,
       "multiple": false,
       "label": "High confidence phish quarantine tag",
       "required": true,
@@ -395,12 +404,39 @@
       "label": "Allowed sender domains",
       "omitWhenBlank": true,
       "default": ""
+    },
+    "RulePriority": {
+      "type": "autoComplete",
+      "multiple": false,
+      "creatable": false,
+      "label": "Rule priority",
+      "helperText": "Where this policy's rule sits among the tenant's other anti-spam rules. Only the highest rule that covers a user applies to them. Highest, the default, puts the rule above every other custom rule. Lowest puts it below every other custom rule, so rules made for particular users or groups apply to them instead. Microsoft's Standard and Strict preset security policies always apply before any custom rule. Leave the priority as it is never moves the rule. This setting has no effect on the tenant's built-in default policy, which has no rule.",
+      "required": true,
+      "options": [
+        {
+          "label": "Highest (above all other custom rules)",
+          "value": "Highest"
+        },
+        {
+          "label": "Lowest (below all other custom rules)",
+          "value": "Lowest"
+        },
+        {
+          "label": "Leave the priority as it is",
+          "value": "Unmanaged"
+        }
+      ],
+      "default": "Highest"
     }
   },
   "read": {
     "cacheType": "ExoHostedContentFilterPolicy"
   },
   "prepare": "Get-CIPPBaselineSpamFilterPolicyState",
+  "writeTarget": "exoHostedContentFilterPolicy",
+  "writeTargetProperties": {
+    "AllowedSenderDomains": "%AllowedSenderDomains%"
+  },
   "remediate": {
     "executor": "ExoPolicyRule",
     "policyCmdlet": "HostedContentFilterPolicy",
@@ -429,9 +465,6 @@
       "InlineSafetyTipsEnabled": true,
       "PhishZapEnabled": true,
       "SpamZapEnabled": true
-    },
-    "ruleParams": {
-      "Priority": 0
     }
   }
 }

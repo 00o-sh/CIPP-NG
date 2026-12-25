@@ -19,6 +19,32 @@ function Invoke-CippWebhookProcessing {
 
     $AuditLogTable = Get-CIPPTable -TableName 'AuditLogs'
 
+    # The record Id alone does not identify an event: Entra sign-in records reuse the same Id for
+    # the same user weeks apart, so a claim from an old sign-in would swallow every later one. The
+    # claim therefore carries the event's own time, and a key conflict only yields to a strictly
+    # newer event. Empty when the record has no CreationTime - that falls back to
+    # dedupe on the Id alone. The RowKey stays the bare Id so the audit-log link, the Saved Logs
+    # list endpoint and the split-row OriginalEntityId lookup all keep working unchanged.
+    $EventStamp = ''
+    $CreationTime = $Data.CreationTime ?? $Data.RawData.CreationTime ?? $Data.createdDateTime
+    if ($CreationTime -is [datetime]) {
+        $EventStamp = $CreationTime.ToUniversalTime().ToString('yyyyMMddHHmmss')
+    } elseif ($CreationTime) {
+        $ParsedCreation = [datetime]::MinValue
+        $CreationStyles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+        if ([datetime]::TryParse([string]$CreationTime, [cultureinfo]::InvariantCulture, $CreationStyles, [ref]$ParsedCreation)) {
+            $EventStamp = $ParsedCreation.ToString('yyyyMMddHHmmss')
+        }
+    }
+
+    $ClaimRow = @{
+        PartitionKey      = $TenantFilter
+        RowKey            = $Data.Id
+        Title             = 'Processing'
+        Tenant            = $TenantFilter
+        EventCreationTime = $EventStamp
+    }
+
     # Claim the event ID immediately, with no read first. The claim is an Insert without -Force, so
     # a conflict already tells us another worker (or an earlier run) owns this event - the read that
     # used to precede it answered the same question a round trip earlier and could not make the
@@ -28,15 +54,31 @@ function Invoke-CippWebhookProcessing {
     # instead of a read plus an insert.
     # -ErrorAction Stop ensures non-terminating errors enter the catch block.
     try {
-        Add-CIPPAzDataTableEntity @AuditLogTable -Entity @{
-            PartitionKey = $TenantFilter
-            RowKey       = $Data.Id
-            Title        = 'Processing'
-            Tenant       = $TenantFilter
-        } -ErrorAction Stop
+        Add-CIPPAzDataTableEntity @AuditLogTable -Entity $ClaimRow -ErrorAction Stop
     } catch {
-        Write-Host "Audit log $($Data.Id) already claimed or already processed. Skipping."
-        return
+        # A conflict means the key is taken, not necessarily that this event was handled. Only now
+        # is a read worth a round trip: re-claim when the row belongs to a NEWER event, or when it
+        # is older than the reconciliation window - claims are never pruned, so a row from months
+        # ago can otherwise own the key forever. Anything else is a genuine duplicate and is dropped.
+        #
+        # Strictly newer, not merely different. There is one row per Id, so two same-Id events
+        # inside the reconciliation window would otherwise ping-pong: every 12h pass re-processes
+        # both, each one differs from whatever the other last stored, and both re-alert forever.
+        # Monotonic stamps make the older of the pair a replay. Both stamps are fixed-width
+        # yyyyMMddHHmmss, so a string compare orders them.
+        $SafeTenant = ConvertTo-CIPPODataFilterValue -Value $TenantFilter -Type 'String'
+        $SafeRowKey = ConvertTo-CIPPODataFilterValue -Value ([string]$Data.Id) -Type 'String'
+        $ExistingClaim = Get-CIPPAzDataTableEntity @AuditLogTable -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$SafeRowKey'" | Select-Object -First 1
+        $ClaimTime = if ($ExistingClaim.Timestamp -is [datetimeoffset]) { $ExistingClaim.Timestamp.UtcDateTime } else { $ExistingClaim.Timestamp -as [datetime] }
+        $NewerEvent = $EventStamp -and $ExistingClaim.EventCreationTime -and $EventStamp -gt $ExistingClaim.EventCreationTime
+        $StaleClaim = $ClaimTime -and $ClaimTime -lt [datetime]::UtcNow.AddDays(-7)
+        if ($NewerEvent -or $StaleClaim) {
+            Write-LogMessage -API $APIName -tenant $TenantFilter -message "Audit log $($Data.Id) matched a $(if ($NewerEvent) { 'claim for an earlier event' } else { 'claim older than 7 days' }). Treating it as a new event." -sev 'Info'
+            Add-CIPPAzDataTableEntity @AuditLogTable -Entity $ClaimRow -Force
+        } else {
+            Write-Information "Audit log $($Data.Id) already claimed or already processed. Skipping."
+            return
+        }
     }
 
     # Memoised per tenant. Get-Tenants does no in-process caching of its own: every call reads the
@@ -66,7 +108,7 @@ function Invoke-CippWebhookProcessing {
             Tenant  = $Tenant
         }
     }
-    Write-Host "Received data. Our Action List is $($Data.CIPPAction)"
+    Write-Information "Received data. Our Action List is $($Data.CIPPAction)"
 
     $ActionList = ($Data.CIPPAction | ConvertFrom-Json -ErrorAction SilentlyContinue).value
     $ActionResults = foreach ($action in $ActionList) {
@@ -81,39 +123,25 @@ function Invoke-CippWebhookProcessing {
                 try {
                     Set-CIPPSignInState -TenantFilter $TenantFilter -User $Data.UserId -AccountEnabled $false -APIName 'Alert Engine' -Headers 'Alert Engine'
                 } catch {
-                    Write-Host "Failed to disable user $($Data.UserId)`: $($_.Exception.Message)"
+                    Write-Information "Failed to disable user $($Data.UserId)`: $($_.Exception.Message)"
                 }
             }
             'becremediate' {
+                # Same dispatcher as the BEC page's containment: the rule's BecActions selection, or - for a
+                # rule that predates selectable containment - the four steps this action always ran. Automation
+                # confirms Critical actions by design. The password never enters the alert payload.
                 $Username = (New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users/$($Data.UserId)" -tenantid $TenantFilter).UserPrincipalName
+                $BecActionsRaw = try { $Data.CIPPBecActions | ConvertFrom-Json -ErrorAction Stop } catch { @() }
+                $BecActions = @($BecActionsRaw | ForEach-Object { if ($_ -and $_.PSObject.Properties['value']) { $_.value } else { $_ } } | Where-Object { $_ })
+                if ($BecActions.Count -eq 0) { $BecActions = @('ResetPassword', 'DisableAccount', 'RevokeSessions', 'DisableInboxRules') }
                 try {
-                    Set-CIPPResetPassword -UserID $Username -tenantFilter $TenantFilter -APIName 'Alert Engine' -Headers 'Alert Engine'
+                    $ContainmentRows = Invoke-CIPPBecContainment -TenantFilter $TenantFilter -UserId $Data.UserId -UserPrincipalName $Username -Actions $BecActions -Confirmed -Redacted -Headers 'Alert Engine' -APIName 'Alert Engine'
+                    foreach ($Row in @($ContainmentRows)) { "$($Row.Action) ($($Row.state)): $($Row.resultText)" }
                 } catch {
-                    Write-Host "Failed to reset password for $Username`: $($_.Exception.Message)"
-                }
-                try {
-                    Set-CIPPSignInState -userid $Username -AccountEnabled $false -tenantFilter $TenantFilter -APIName 'Alert Engine' -Headers 'Alert Engine'
-                } catch {
-                    Write-Host "Failed to disable sign-in for $Username`: $($_.Exception.Message)"
-                }
-                try {
-                    Revoke-CIPPSessions -userid $Username -username $Username -Headers 'Alert Engine' -APIName 'Alert Engine' -tenantFilter $TenantFilter
-                } catch {
-                    Write-Host "Failed to revoke sessions for $Username`: $($_.Exception.Message)"
-                }
-                $RuleDisabled = 0
-                New-ExoRequest -anchor $Username -tenantid $TenantFilter -cmdlet 'Get-InboxRule' -cmdParams @{Mailbox = $Username; IncludeHidden = $true } | Where-Object { $_.Name -ne 'Junk E-Mail Rule' -and $_.Name -notlike 'Microsoft.Exchange.OOF.*' } | ForEach-Object {
-                    $null = New-ExoRequest -anchor $Username -tenantid $TenantFilter -cmdlet 'Disable-InboxRule' -cmdParams @{Confirm = $false; Identity = $_.Identity }
-                    "Disabled Inbox Rule $($_.Identity) for $Username"
-                    $RuleDisabled++
-                }
-                if ($RuleDisabled) {
-                    "Disabled $RuleDisabled Inbox Rules for $Username"
-                } else {
-                    "No Inbox Rules found for $Username. We have not disabled any rules."
+                    Write-Information "BEC containment failed for $Username`: $($_.Exception.Message)"
+                    "BEC containment failed for $Username`: $($_.Exception.Message)"
                 }
                 "Completed BEC Remediate for $Username"
-                Write-LogMessage -API 'BECRemediate' -tenant $tenantfilter -message "Executed Remediation for $Username" -sev 'Info'
             }
             <#'cippcommand' {
                 $CommandSplat = @{}
@@ -126,10 +154,37 @@ function Invoke-CippWebhookProcessing {
                 & $action.command.value @CommandSplat
             }#>
             default {
-                Write-Host "Unknown action: $action"
+                Write-Information "Unknown action: $action"
             }
         }
     }
+
+    # The severity this alert goes out with: the rule's own, raised by how many events the same rule has
+    # already saved for this tenant inside its escalation window. Events queued by this batch count too.
+    $Severity = [string]$Data.CIPPSeverity
+    $Occurrences = 0
+    $PsaTicketPriority = $Data.CIPPPsaTicketPriority
+    if ($Severity -and $Data.CIPPSeverityEscalation -and $Data.CIPPRuleId) {
+        try {
+            $WindowHours = [double]($Data.CIPPSeverityEscalation | ConvertFrom-Json).WindowHours
+            # The window is measured back from this event's own time: audit events can arrive an hour or more after they happen.
+            $WindowEnd = if ($EventStamp) { $EventStamp } else { [datetime]::UtcNow.ToString('yyyyMMddHHmmss') }
+            $CutoffStamp = [datetime]::ParseExact($WindowEnd, 'yyyyMMddHHmmss', [cultureinfo]::InvariantCulture).AddHours(-$WindowHours).ToString('yyyyMMddHHmmss')
+            $SafeRule = ConvertTo-CIPPODataFilterValue -Value ([string]$Data.CIPPRuleId) -Type String
+            $SafeAuditTenant = ConvertTo-CIPPODataFilterValue -Value ([string]$TenantFilter) -Type String
+            # ponytail: one filtered read of the tenant's saved events per matched event; keep a per-rule counter row if this shows in traces
+            $Earlier = @(Get-CIPPAzDataTableEntity @AuditLogTable -Filter "PartitionKey eq '$SafeAuditTenant' and RuleId eq '$SafeRule' and EventCreationTime ge '$CutoffStamp'" -Property RowKey)
+            $Queued = @($PendingAuditLogWrites | Where-Object { $_.RuleId -eq $Data.CIPPRuleId -and [string]$_.EventCreationTime -ge $CutoffStamp -and $_.RowKey -notin $Earlier.RowKey })
+            $Occurrences = $Earlier.Count + $Queued.Count + 1
+            $Severity = Get-CIPPAlertSeverity -Severity $Severity -Escalation $Data.CIPPSeverityEscalation -Occurrences $Occurrences
+            $EscalatedPsaPriority = Get-CIPPAlertSeverity -Escalation $Data.CIPPSeverityEscalation -Occurrences $Occurrences -PsaTicketPriority
+            if ($EscalatedPsaPriority) { $PsaTicketPriority = $EscalatedPsaPriority }
+            Write-Information "Alert severity for rule $($Data.CIPPRuleId) / $TenantFilter is $Severity after $Occurrences occurrence(s) in $WindowHours hour(s)"
+        } catch {
+            Write-Information "Could not work out the escalated severity: $($_.Exception.Message)"
+        }
+    }
+    $SeverityText = if ($Severity -and $Severity -ne [string]$Data.CIPPSeverity) { "$Severity (raised from $($Data.CIPPSeverity) after $Occurrences occurrences)" } else { $Severity }
 
     # Save audit log entry to table
     $LocationInfo = $Data.CIPPLocationInfo | ConvertFrom-Json -ErrorAction SilentlyContinue
@@ -145,15 +200,29 @@ function Invoke-CippWebhookProcessing {
         ActionsTaken          = $ActionResults
         AuditRecord           = $AuditRecord
         AlertComment          = $AlertComment
-    } | ConvertTo-Json -Depth 15 -Compress
+    }
+    if ($Severity) {
+        $JsonContent.Severity = $Severity
+        $JsonContent.ConfiguredSeverity = [string]$Data.CIPPSeverity
+        if ($Occurrences) { $JsonContent.SeverityOccurrences = $Occurrences }
+    }
+    $JsonContent = $JsonContent | ConvertTo-Json -Depth 15 -Compress
 
     # Built here, written at the very bottom - after the alerts have gone out. See the note there.
+    # EventCreationTime rides along: this row replaces the claim under the same key, so dropping it
+    # here would leave a completed row that no later event can be told apart from.
     $AuditLogRow = @{
-        PartitionKey = $TenantFilter
-        RowKey       = $Data.Id
-        Title        = $GenerateJSON.Title
-        Data         = [string]$JsonContent
-        Tenant       = $TenantFilter
+        PartitionKey      = $TenantFilter
+        RowKey            = $Data.Id
+        Title             = $GenerateJSON.Title
+        Data              = [string]$JsonContent
+        Tenant            = $TenantFilter
+        EventCreationTime = $EventStamp
+    }
+    # The rule id is what later events of the same rule count on for escalation.
+    if ($Severity) {
+        $AuditLogRow.RuleId = [string]$Data.CIPPRuleId
+        $AuditLogRow.Severity = $Severity
     }
     $LogId = $Data.Id
 
@@ -195,23 +264,50 @@ function Invoke-CippWebhookProcessing {
         }
     }
 
-    Write-Host 'Going to create the content'
+    # Device the record is about, for PSA extensions that can attach one. The GUID mapper replaces
+    # a device object id with the Entra device record ({id, displayName, deviceId}) under a CIPP-
+    # prefixed property; sign-in records carry the device in DeviceProperties instead. Groups and
+    # service principals also map to objects, so only a record carrying deviceId counts.
+    $AffectedDevice = $null
+    foreach ($Property in $Data.PSObject.Properties) {
+        if ($Property.Name -notlike 'CIPP*' -or $null -eq $Property.Value -or $Property.Value -is [string]) { continue }
+        $Candidate = $Property.Value
+        if ($Candidate.PSObject.Properties['deviceId'] -and $Candidate.deviceId) {
+            $AffectedDevice = [pscustomobject]@{
+                EntraDeviceId = "$($Candidate.deviceId)"
+                DisplayName   = $Candidate.displayName
+            }
+            break
+        }
+    }
+    if (-not $AffectedDevice -and $Data.CIPPDeviceProperties) {
+        $DeviceProps = try { $Data.CIPPDeviceProperties | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+        $SignInDeviceId = ($DeviceProps | Where-Object { $_.Name -eq 'Id' } | Select-Object -First 1).Value
+        if ($SignInDeviceId -match $GuidRegex) {
+            $AffectedDevice = [pscustomobject]@{
+                EntraDeviceId = $SignInDeviceId
+                DisplayName   = ($DeviceProps | Where-Object { $_.Name -eq 'DisplayName' } | Select-Object -First 1).Value
+            }
+        }
+    }
+
+    Write-Information 'Going to create the content'
     foreach ($action in $ActionList ) {
         switch ($action) {
             'generatemail' {
-                $GenerateEmail = New-CIPPAlertTemplate -format 'html' -data $Data -ActionResults $ActionResults -CIPPURL $CIPPURL -Tenant $Tenant.defaultDomainName -AuditLogLink $AuditLogLink -AlertComment $AlertComment -CustomSubject $Data.CIPPCustomSubject
+                $GenerateEmail = New-CIPPAlertTemplate -format 'html' -Severity $SeverityText -data $Data -ActionResults $ActionResults -CIPPURL $CIPPURL -Tenant $Tenant.defaultDomainName -AuditLogLink $AuditLogLink -AlertComment $AlertComment -CustomSubject $Data.CIPPCustomSubject
                 $CIPPAlert = @{
                     Type         = 'email'
                     Title        = $GenerateEmail.title
                     HTMLContent  = $GenerateEmail.htmlcontent
                     TenantFilter = $TenantFilter
                 }
-                Write-Host 'Going to send the mail'
+                Write-Information 'Going to send the mail'
                 Send-CIPPAlert @CIPPAlert
-                Write-Host 'email should be sent'
+                Write-Information 'email should be sent'
             }
             'generatePSA' {
-                $GeneratePSA = New-CIPPAlertTemplate -format 'psa' -data $Data -ActionResults $ActionResults -CIPPURL $CIPPURL -Tenant $Tenant.defaultDomainName -AuditLogLink $AuditLogLink -AlertComment $AlertComment -CustomSubject $Data.CIPPCustomSubject
+                $GeneratePSA = New-CIPPAlertTemplate -format 'psa' -Severity $SeverityText -data $Data -ActionResults $ActionResults -CIPPURL $CIPPURL -Tenant $Tenant.defaultDomainName -AuditLogLink $AuditLogLink -AlertComment $AlertComment -CustomSubject $Data.CIPPCustomSubject
                 $CIPPAlert = @{
                     Type         = 'psa'
                     Title        = $GeneratePSA.title
@@ -221,12 +317,17 @@ function Invoke-CippWebhookProcessing {
                 if ($AffectedUser) {
                     $CIPPAlert.AffectedUser = $AffectedUser
                 }
+                if ($AffectedDevice) {
+                    $CIPPAlert.AffectedDevice = $AffectedDevice
+                }
                 # Per-alert priority rides on the record rather than a function parameter, the same
                 # way CustomSubject does above - this function has a second caller
                 # (Push-PublicWebhookProcess) that has no alert config to pass.
-                if ($Data.CIPPPsaTicketPriority) {
-                    $CIPPAlert.PsaTicketPriority = $Data.CIPPPsaTicketPriority
+                if ($PsaTicketPriority) {
+                    $CIPPAlert.PsaTicketPriority = $PsaTicketPriority
+                    $CIPPAlert.PsaPriorityEscalated = [bool]$EscalatedPsaPriority
                 }
+                if ($Severity) { $CIPPAlert.Severity = $Severity }
                 Send-CIPPAlert @CIPPAlert
             }
             'generateWebhook' {
@@ -239,7 +340,7 @@ function Invoke-CippWebhookProcessing {
                     SchemaSource    = 'Audit Log Alert'
                     InvokingCommand = 'Start-AuditLogProcessingOrchestrator'
                 }
-                Write-Host 'Sending Webhook Content'
+                Write-Information 'Sending Webhook Content'
                 Send-CIPPAlert @CippAlert
             }
         }

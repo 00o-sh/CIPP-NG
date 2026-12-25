@@ -1,7 +1,8 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { Book, Block, Check } from '@mui/icons-material'
-import { TrashIcon } from '@heroicons/react/24/outline'
 import { CippDeployCompliancePolicyDrawer } from '../../../../components/CippComponents/CippDeployCompliancePolicyDrawer.jsx'
 import { PermissionButton } from '../../../../utils/permissions'
 import { useSettings } from '../../../../hooks/use-settings'
@@ -16,20 +17,22 @@ const Page = () => {
     {
       label: 'Create template based on policy',
       type: 'POST',
-      icon: <Book />,
+      icon: <CippIcons.Book />,
       url: '/api/AddRetentionCompliancePolicyTemplate',
       data: { Identity: 'Name' },
       confirmText: 'Are you sure you want to create a template based on this retention policy?',
       hideBulk: true,
+      condition: (row) => row.Type !== 'AppRetention',
     },
     {
       label: 'Enable Policy',
       type: 'POST',
-      icon: <Check />,
+      icon: <CippIcons.Check />,
       url: '/api/EditRetentionCompliancePolicy',
       data: {
         State: '!enable',
         Identity: 'Name',
+        Type: 'Type',
       },
       confirmText: 'Are you sure you want to enable this retention policy?',
       condition: (row) => row.Enabled === false,
@@ -37,11 +40,12 @@ const Page = () => {
     {
       label: 'Disable Policy',
       type: 'POST',
-      icon: <Block />,
+      icon: <CippIcons.Block />,
       url: '/api/EditRetentionCompliancePolicy',
       data: {
         State: '!disable',
         Identity: 'Name',
+        Type: 'Type',
       },
       confirmText: 'Are you sure you want to disable this retention policy?',
       condition: (row) => row.Enabled === true,
@@ -49,10 +53,11 @@ const Page = () => {
     {
       label: 'Delete Policy',
       type: 'POST',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       url: '/api/RemoveRetentionCompliancePolicy',
       data: {
         Identity: 'Name',
+        Type: 'Type',
       },
       confirmText: 'Are you sure you want to delete this retention policy?',
       color: 'danger',
@@ -113,5 +118,10 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout allTenantsSupport={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
 export default Page

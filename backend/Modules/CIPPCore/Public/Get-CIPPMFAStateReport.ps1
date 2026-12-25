@@ -26,6 +26,10 @@ function Get-CIPPMFAStateReport {
     .PARAMETER TenantFilter
         The tenant to generate the report for
 
+    .PARAMETER PageSize
+        When set, returns one page of at most this many rows as @{ Items; NextToken }, in table walk order.    .PARAMETER ContinuationToken
+        NextToken from the previous page. Only meaningful together with PageSize.
+
     .EXAMPLE
         Get-CIPPMFAStateReport -TenantFilter 'contoso.onmicrosoft.com'
         Gets MFA state for all users in the tenant
@@ -33,10 +37,54 @@ function Get-CIPPMFAStateReport {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [string]$TenantFilter
+        [string]$TenantFilter,
+        [int]$PageSize,
+        [string]$ContinuationToken
     )
 
+    # Without Entra ID P1 these come from the on-demand MFASignInMethods lookup instead of the registration report
+    $LookupFields = 'MFARegistration', 'MFAMethods', 'DefaultMethod', 'PhoneMFA', 'MethodsCheckedAt'
+
     try {
+        if ($PageSize -gt 0) {
+            $Page = Get-CIPPDbItemPage -TenantFilter $TenantFilter -Type 'MFAState' -PageSize $PageSize -ContinuationToken $ContinuationToken
+            if ($TenantFilter -ne 'AllTenants' -and -not $ContinuationToken -and @($Page.Items).Count -eq 0 -and -not $Page.NextToken) {
+                throw 'No MFA state data found in reporting database. Sync the report data first.'
+            }
+            # Same memory discipline as the unpaged path below: hashtables, no Add-Member.
+            $Results = [System.Collections.Generic.List[object]]::new()
+            $MethodIndexes = @{}
+            foreach ($Item in $Page.Items) {
+                $MFAUser = $Item.Data | ConvertFrom-Json -AsHashtable
+
+                # Legacy rows stored these as embedded JSON strings rather than as objects.
+                if ($MFAUser['CAPolicies'] -is [string]) {
+                    $MFAUser['CAPolicies'] = try { $MFAUser['CAPolicies'] | ConvertFrom-Json -AsHashtable } catch { $MFAUser['CAPolicies'] }
+                }
+                if ($MFAUser['MFAMethods'] -is [string]) {
+                    $MFAUser['MFAMethods'] = try { $MFAUser['MFAMethods'] | ConvertFrom-Json -AsHashtable } catch { $MFAUser['MFAMethods'] }
+                } elseif ($null -eq $MFAUser['MFAMethods']) {
+                    # Users with no registration data were [] in the old AllTenants table; keep API callers' shape
+                    $MFAUser['MFAMethods'] = @()
+                }
+
+                $MFAUser['CacheTimestamp'] = $Item.Timestamp
+                # Tenant is already stored on every row by Get-CIPPMFAState; only fill it
+                # in for older rows that predate that.
+                if (-not $MFAUser['Tenant']) { $MFAUser['Tenant'] = $Item.PartitionKey }
+                if ($null -eq $MFAUser['MFARegistration']) {
+                    $Partition = [string]$Item.PartitionKey
+                    if (-not $MethodIndexes.ContainsKey($Partition)) { $MethodIndexes[$Partition] = Get-CIPPMFASignInMethodIndex -TenantFilter $Partition }
+                    $Lookup = $MethodIndexes[$Partition][[string]$MFAUser['ID']]
+                    if ($Lookup) { foreach ($Key in $LookupFields) { $MFAUser[$Key] = $Lookup[$Key] } }
+                }
+                $Results.Add($MFAUser)
+            }
+            return [PSCustomObject]@{
+                Items     = $Results
+                NextToken = $Page.NextToken
+            }
+        }
 
         # Handle AllTenants
         if ($TenantFilter -eq 'AllTenants') {
@@ -93,6 +141,7 @@ function Get-CIPPMFAStateReport {
             }
         }
 
+        $MethodIndex = $null
         $AllMFAState = [System.Collections.Generic.List[object]]::new($MFAItems.Count)
         for ($i = 0; $i -lt $MFAItems.Count; $i++) {
             $Item = $MFAItems[$i]
@@ -109,9 +158,17 @@ function Get-CIPPMFAStateReport {
             }
             if ($MFAUser['MFAMethods'] -is [string]) {
                 $MFAUser['MFAMethods'] = try { $MFAUser['MFAMethods'] | ConvertFrom-Json -AsHashtable } catch { $MFAUser['MFAMethods'] }
+            } elseif ($null -eq $MFAUser['MFAMethods']) {
+                # Users with no registration data were [] in the old AllTenants table; keep API callers' shape
+                $MFAUser['MFAMethods'] = @()
             }
 
             $MFAUser['CacheTimestamp'] = $CacheTimestamp
+            if ($null -eq $MFAUser['MFARegistration']) {
+                if ($null -eq $MethodIndex) { $MethodIndex = Get-CIPPMFASignInMethodIndex -TenantFilter $TenantFilter }
+                $Lookup = $MethodIndex[[string]$MFAUser['ID']]
+                if ($Lookup) { foreach ($Key in $LookupFields) { $MFAUser[$Key] = $Lookup[$Key] } }
+            }
             $AllMFAState.Add($MFAUser)
         }
         $MFAItems = $null

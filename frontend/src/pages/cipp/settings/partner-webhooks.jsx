@@ -1,4 +1,5 @@
 import { TabbedLayout } from "../../../layouts/TabbedLayout";
+import { CippIcons } from "../../../utils/icon-registry";
 import { Layout as DashboardLayout } from "../../../layouts/index";
 import tabOptions from "./tabOptions";
 import CippFormPage from "../../../components/CippFormPages/CippFormPage";
@@ -20,12 +21,13 @@ import {
 import { Grid } from "@mui/system";
 import CippFormComponent from "../../../components/CippComponents/CippFormComponent";
 import { ApiGetCall, ApiPostCall } from "../../../api/ApiCall";
+import { useMultiPartner } from "../../../hooks/use-multi-partner";
+import { CippAutoComplete } from "../../../components/CippComponents/CippAutocomplete";
 import { useEffect } from "react";
 import { CippPropertyList } from "../../../components/CippComponents/CippPropertyList";
 import { CippCodeBlock } from "../../../components/CippComponents/CippCodeBlock";
 import { CippTimeAgo } from "../../../components/CippComponents/CippTimeAgo";
 import { useState } from "react";
-import { Close } from "@mui/icons-material";
 
 const Page = () => {
   const pageTitle = "Automated Onboarding";
@@ -37,10 +39,19 @@ const Page = () => {
     mode: "onChange",
   });
 
+  const { hasMultiplePartners, partners } = useMultiPartner();
+  const [selectedPartner, setSelectedPartner] = useState("");
+  const partnerOptions = partners.map((partner) => ({
+    label: partner.displayName,
+    value: partner.IsPrimary ? "" : partner.partnerTenantId,
+  }));
+  const partnerData = selectedPartner ? { partnerTenantId: selectedPartner } : {};
+  const partnerQuery = selectedPartner ? `&partnerTenantId=${selectedPartner}` : "";
+
   const listSubscription = ApiGetCall({
     url: "/api/ExecPartnerWebhook",
-    data: { Action: "ListSubscription" },
-    queryKey: "listSubscription",
+    data: { Action: "ListSubscription", ...partnerData },
+    queryKey: `listSubscription-${selectedPartner}`,
   });
 
   const subscription = listSubscription?.data?.Results;
@@ -58,8 +69,8 @@ const Page = () => {
 
   const listEventTypes = ApiGetCall({
     url: "/api/ExecPartnerWebhook",
-    data: { Action: "ListEventTypes" },
-    queryKey: "listEventTypes",
+    data: { Action: "ListEventTypes", ...partnerData },
+    queryKey: `listEventTypes-${selectedPartner}`,
   });
 
   const sendTest = ApiPostCall({
@@ -68,7 +79,7 @@ const Page = () => {
 
   const validateTest = ApiGetCall({
     url: `/api/ExecPartnerWebhook`,
-    data: { Action: "ValidateTest", CorrelationId: correlationId },
+    data: { Action: "ValidateTest", CorrelationId: correlationId, ...partnerData },
     waiting: validateRunning,
   });
 
@@ -76,7 +87,7 @@ const Page = () => {
     setTestRunning(true);
     sendTest.mutate(
       {
-        url: "/api/ExecPartnerWebhook?Action=SendTest",
+        url: `/api/ExecPartnerWebhook?Action=SendTest${partnerQuery}`,
         data: {},
       },
       {
@@ -139,8 +150,8 @@ const Page = () => {
       allowResubmit={true}
       formControl={formControl}
       resetForm={false}
-      postUrl="/api/ExecPartnerWebhook?Action=CreateSubscription"
-      queryKey={["listSubscription", "listEventTypes"]}
+      postUrl={`/api/ExecPartnerWebhook?Action=CreateSubscription${partnerQuery}`}
+      queryKey={[`listSubscription-${selectedPartner}`, `listEventTypes-${selectedPartner}`]}
       addedButtons={
         <Button variant="outlined" onClick={handleStartTest}>
           Test Webhook
@@ -148,6 +159,19 @@ const Page = () => {
       }
     >
       <Grid container spacing={2} sx={{ mb: 3 }}>
+        {hasMultiplePartners && (
+          <Grid size={{ md: 6, xs: 12 }}>
+            <CippAutoComplete
+              options={partnerOptions}
+              label="Partner Tenant"
+              multiple={false}
+              creatable={false}
+              disableClearable={true}
+              value={partnerOptions.find((option) => option.value === selectedPartner) ?? null}
+              onChange={(selected) => setSelectedPartner(selected?.value ?? "")}
+            />
+          </Grid>
+        )}
         <Grid size={{ md: 12, xs: 12 }}>
           <Typography variant="body2" color="textSecondary" sx={{ mb: 3 }}>
             Subscribe to Microsoft Partner center webhooks to enable automatic tenant onboarding and
@@ -181,7 +205,22 @@ const Page = () => {
                 label: "Webhook URL",
                 value: (
                   <Stack spacing={1}>
-                    <CippCodeBlock code={subscription?.webhookUrl} />
+                    {/* The URL is one unbreakable token and the copy button floats over the
+                        block's top-right — wrap it and keep the text clear of the button. */}
+                    <Box
+                      sx={{
+                        minWidth: 0,
+                        // the highlighter theme sets pre padding inline, so reserving the
+                        // copy button's corner needs to win over it
+                        "& pre": {
+                          paddingRight: "56px !important",
+                          overflowWrap: "anywhere",
+                          whiteSpace: "pre-wrap",
+                        },
+                      }}
+                    >
+                      <CippCodeBlock code={subscription?.webhookUrl} />
+                    </Box>
                     {webhookUrlIsStale && (
                       <Alert severity="warning">
                         This subscription points at a different URL than the one this instance is
@@ -256,7 +295,7 @@ const Page = () => {
                     <Box>Test Results</Box>
                     <IconButton variant="outlined" onClick={() => setTestRunning(false)}>
                       <SvgIcon fontSize="small">
-                        <Close />
+                        <CippIcons.Close />
                       </SvgIcon>
                     </IconButton>
                   </Stack>
@@ -314,7 +353,7 @@ const Page = () => {
 };
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 );

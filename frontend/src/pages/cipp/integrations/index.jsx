@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from '../../../layouts/index'
+import { CippIcons } from '../../../utils/icon-registry'
 import {
   Box,
   Button,
@@ -6,13 +7,14 @@ import {
   CardActionArea,
   CardActions,
   CardContent,
+  CardHeader,
   Container,
+  Divider,
   Skeleton,
   Stack,
   Typography,
 } from '@mui/material'
 import extensions from '../../../data/Extensions'
-import { Sync } from '@mui/icons-material'
 import { useSettings } from '../../../hooks/use-settings'
 import { ApiGetCall } from '../../../api/ApiCall'
 import Link from 'next/link'
@@ -29,6 +31,14 @@ const Page = () => {
     refetchOnMount: false,
     refetchOnReconnect: false,
   })
+  const featureFlags = ApiGetCall({
+    url: '/api/ListFeatureFlags',
+    queryKey: 'featureFlags',
+  })
+  // An integration tied to a feature flag stays hidden until that flag is known to be on.
+  const flagOn = (id) =>
+    Array.isArray(featureFlags.data) &&
+    featureFlags.data.some((flag) => flag.Id === id && flag.Enabled)
 
   return (
     <Container maxWidth={'xl'}>
@@ -45,7 +55,7 @@ const Page = () => {
         <Button
           variant="contained"
           color="primary"
-          startIcon={<Sync />}
+          startIcon={<CippIcons.Sync />}
           LinkComponent={Link}
           href="/cipp/integrations/sync"
         >
@@ -54,7 +64,13 @@ const Page = () => {
       </Stack>
 
       <Grid container spacing={3}>
-        {extensions.map((extension) => {
+        {extensions
+          .filter(
+            (extension) =>
+              !extension.hidden &&
+              (!extension.featureFlag || flagOn(extension.featureFlag))
+          )
+          .map((extension) => {
           var logo = extension.logo
           if (preferredTheme === 'dark' && extension?.logoDark) {
             logo = extension.logoDark
@@ -81,7 +97,7 @@ const Page = () => {
                 ...(extension.comingSoon && { opacity: 0.75 }),
               }}
             >
-              {extension.comingSoon && (
+              {(extension.comingSoon || extension.beta) && (
                 <Box
                   sx={{
                     position: 'absolute',
@@ -97,11 +113,26 @@ const Page = () => {
                     textTransform: 'uppercase',
                     letterSpacing: '0.05em',
                     boxShadow: 1,
+                    // "Beta" is shorter than "Coming Soon"; hold the band at the same length so it still spans the corner.
+                    ...(!extension.comingSoon && {
+                      boxSizing: 'border-box',
+                      minWidth: 184,
+                      textAlign: 'center',
+                    }),
                   }}
                 >
-                  Coming Soon
+                  {extension.comingSoon ? 'Coming Soon' : 'Beta'}
                 </Box>
               )}
+              <CardHeader
+                title={extension.name}
+                sx={{
+                  textAlign: 'left',
+                  // Keep the name clear of the corner ribbon.
+                  ...((extension.comingSoon || extension.beta) && { pr: 10 }),
+                }}
+              />
+              <Divider />
               <CardContent>
                 <Box
                   sx={{
@@ -110,6 +141,14 @@ const Page = () => {
                     justifyContent: 'center',
                     height: 80,
                     mb: 1,
+                    // Some vendor marks are dark ink with no light-on-dark variant shipped;
+                    // those get a light plate to sit on rather than vanishing into the card.
+                    ...(preferredTheme === 'dark' &&
+                      extension?.logoNeedsLightBacking && {
+                        backgroundColor: 'common.white',
+                        borderRadius: 1,
+                        px: 2,
+                      }),
                   }}
                 >
                   {extension?.logo && (
@@ -183,6 +222,9 @@ const Page = () => {
                   sx={{
                     display: 'flex',
                     flexDirection: 'column',
+                    // ButtonBase centers its children; stretch so a short description
+                    // cannot shrink the card below the column width.
+                    alignItems: 'stretch',
                     height: '100%',
                   }}
                   href={`/cipp/integrations/configure?id=${extension.id}`}
@@ -198,6 +240,6 @@ const Page = () => {
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>
 
 export default Page

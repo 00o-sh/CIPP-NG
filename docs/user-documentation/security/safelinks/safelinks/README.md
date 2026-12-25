@@ -10,10 +10,10 @@ Safe Links rewrites and checks links in mail, Teams and Office documents at the 
 
 ## Filters
 
-| Filter | Description |
-| -------------- | -------------------------------------------------- |
-| Enabled Rules  | Narrows the table to configurations that are on.    |
-| Disabled Rules | Narrows the table to configurations that are off.   |
+| Filter         | Shows                                                                 |
+| -------------- | --------------------------------------------------------------------- |
+| Enabled Rules  | Configurations that are switched on, including built-in protection.   |
+| Disabled Rules | Configurations that are switched off.                                 |
 
 ## Table Details
 
@@ -50,22 +50,23 @@ Safe Links rewrites and checks links in mail, Teams and Office documents at the 
 | Value | Meaning |
 | ----- | ------- |
 | `Complete` | Both a policy and its matching rule exist. This is the healthy state. |
+| `Built-In Protection` | Microsoft's built-in protection policy, which covers everyone no other Safe Links policy applies to. This is also a healthy state, and its priority shows as `Lowest` because Microsoft always applies it after every other policy. |
 | `Policy Only (Missing Rule)` | The protection settings exist but nothing scopes them to anyone, so the policy is not applying. |
 | `Rule Only (Missing Policy)` | A rule points at a policy that does not exist. The named policy is shown in the value. |
 | `Built-In Rule Only (No Associated Policy)` | A Microsoft managed Safe Links rule with no separate policy behind it. |
 
 {% hint style="warning" %}
-Anything other than `Complete` means the configuration is not doing what its name suggests. A **Policy Only** row is protection nobody is receiving, and a **Rule Only** row is a scope pointing at nothing. Both are worth resolving rather than leaving in place.
+Anything other than `Complete` or `Built-In Protection` means the configuration is not doing what its name suggests. A **Policy Only** row is protection nobody is receiving, and a **Rule Only** row is a scope pointing at nothing. Both are worth resolving rather than leaving in place.
 {% endhint %}
 
 {% hint style="info" %}
-Changes to Safe Links policies and rules may take up to 6 hours to propagate throughout your organization.
+Changes to Safe Links policies and rules may take up to 6 hours to propagate throughout your organisation.
 {% endhint %}
 
 ## Table Actions
 
 Microsoft's preset security policies and the built-in protection policy are managed by Microsoft and cannot be changed here, so every action below is greyed out on those rows.
 
-<table><thead><tr><th>Action</th><th>Description</th><th data-type="checkbox">Bulk Action Available</th></tr></thead><tbody><tr><td>Edit Safe Links Policy</td><td>Opens the <a data-mention href="edit.md">edit.md</a> page for the selected policy.</td><td>false</td></tr><tr><td>Enable Rule</td><td>Switches the configuration on. Greyed out when it is already enabled.</td><td>true</td></tr><tr><td>Disable Rule</td><td>Switches the configuration off, leaving it in place but not applying. Greyed out when it is already disabled.</td><td>true</td></tr><tr><td>Set Priority</td><td>Changes the order the rule is evaluated in, prompting for the new priority number. Lower numbers are evaluated first, and the value must be at least 0.</td><td>false</td></tr><tr><td>Create template based on policy</td><td>Saves the selected policy and its rule as a Safe Links policy template, so it can be redeployed to other tenants.</td><td>false</td></tr><tr><td>Delete Rule</td><td>Permanently removes both the policy and the rule.</td><td>true</td></tr><tr><td>More Info</td><td>Opens the Extended Info flyout with the full details for the selected row.</td><td>false</td></tr></tbody></table>
+<table><thead><tr><th>Action</th><th>Description</th><th data-type="checkbox">Bulk Action Available</th></tr></thead><tbody><tr><td>Edit Safe Links Policy</td><td>Opens the <a data-mention href="edit.md">edit.md</a> page for the selected policy.</td><td>false</td></tr><tr><td>Enable Rule</td><td>Switches the configuration on. Greyed out when it is already enabled.</td><td>true</td></tr><tr><td>Disable Rule</td><td>Switches the configuration off, leaving it in place but not applying. Greyed out when it is already disabled.</td><td>true</td></tr><tr><td>Set Priority</td><td>Changes the order the rule is evaluated in, prompting for the new priority number. Lower numbers are evaluated first, and the value must be at least 0.</td><td>false</td></tr><tr><td>Create template based on policy</td><td>Saves the selected policy and its rule as a Safe Links policy template, named after the policy, so it can be redeployed to other tenants.</td><td>false</td></tr><tr><td>Delete Rule</td><td>Permanently removes both the policy and the rule.</td><td>true</td></tr><tr><td>More Info</td><td>Opens the Extended Info flyout with the full details for the selected row.</td><td>false</td></tr></tbody></table>
 
 {% include "../../../../../.gitbook/includes/feature-request.md" %}

@@ -1,6 +1,6 @@
 import React from "react";
+import { CippIcons } from "../../utils/icon-registry";
 import { Card, CardContent, Box, Stack, Chip, Typography } from "@mui/material";
-import { KeyboardArrowRight } from "@mui/icons-material";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Grid } from "@mui/system";
@@ -52,6 +52,7 @@ const getImpactColor = (impact) => {
 // Find every CIPP standard whose appliesToTest array includes this test's RowKey.
 // appliesToTest stores TestIds (e.g. "CIS_1_1_1", "ZTNA21772", "SMB1001_2_5"); the
 // row's RowKey is the same TestId, so this is an exact lookup.
+// TODO: also match the baseline catalog's appliesToTest once classic standards are deprecated. -Bobby
 const getMatchingStandards = (testName) => {
   if (!testName) return [];
   return getStandards().filter(
@@ -302,7 +303,7 @@ export const CippTestDetailOffCanvas = ({ row }) => {
         <Card variant="outlined">
           <CardContent>
             <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-              <Typography variant="h6">{row.Name}</Typography> <KeyboardArrowRight />
+              <Typography variant="h6">{row.Name}</Typography> <CippIcons.KeyboardArrowRight />
               <Chip
                 label={row.Status || "Unknown"}
                 color={getStatusColor(row.Status)}

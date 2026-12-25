@@ -49,6 +49,7 @@ function Invoke-ExecScheduleAuditExclusionVacation {
                 ScheduledTime = [int64]$StartDate
                 PostExecution = $Request.Body.postExecution
                 Reference     = $Request.Body.reference
+                PsaTicketId   = $Request.Body.PsaTicketId
             }) -hidden $false
 
         Add-CIPPScheduledTask -Task ([PSCustomObject]@{
@@ -64,9 +65,11 @@ function Invoke-ExecScheduleAuditExclusionVacation {
                 ScheduledTime = [int64]$EndDate
                 PostExecution = $Request.Body.postExecution
                 Reference     = $Request.Body.reference
+                PsaTicketId   = $Request.Body.PsaTicketId
             }) -hidden $false
 
         $Result = "Successfully scheduled location alert exclusion vacation mode for $UserDisplay."
+        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev 'Info'
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-CippException -Exception $_

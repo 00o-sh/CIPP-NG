@@ -9,11 +9,11 @@ import {
   Avatar,
   Alert,
 } from "@mui/material";
+import { CippIcons } from "../../../utils/icon-registry"
 import { Grid } from "@mui/system";
 import { Layout as DashboardLayout } from "../../../layouts/index";
 import { useForm, useWatch } from "react-hook-form";
 import CippButtonCard from "../../../components/CippCards/CippButtonCard";
-import { Search } from "@mui/icons-material";
 import CippFormComponent from "../../../components/CippComponents/CippFormComponent";
 import { ApiGetCall } from "../../../api/ApiCall";
 import DOMPurify from "dompurify";
@@ -76,7 +76,7 @@ const Page = () => {
                       type="submit"
                       onClick={() => getGeoIP.refetch()}
                       variant="contained"
-                      startIcon={<Search />}
+                      startIcon={<CippIcons.MagnifyingGlassIcon />}
                     >
                       Check
                     </Button>
@@ -162,13 +162,19 @@ const Page = () => {
                           }}
                         />
                       </Grid>
-                      <Grid size={{ xs: 12 }}>
-                        <Typography variant="body1" gutterBottom>
-                          <Link href={breach.Domain} target="_blank">
-                            {breach.Domain}
-                          </Link>
-                        </Typography>
-                      </Grid>
+                      {breach.Domain && (
+                        <Grid size={{ xs: 12 }}>
+                          <Typography variant="body1" gutterBottom>
+                            <Link
+                              href={`https://${breach.Domain}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {breach.Domain}
+                            </Link>
+                          </Typography>
+                        </Grid>
+                      )}
                       <Grid size={{ xs: 12 }}>
                         <Typography variant="subtitle2" color="textSecondary" sx={{ mt: 2 }}>
                           Leaked Data classes
@@ -254,6 +260,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

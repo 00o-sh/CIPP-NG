@@ -1,10 +1,45 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "./tabOptions.json";
+import { CippIcons } from "../../../../utils/icon-registry"
 import CippTablePage from "../../../../components/CippComponents/CippTablePage";
 import { Button } from "@mui/material";
-import { AdminPanelSettings } from "@mui/icons-material";
 import Link from "next/link";
+import { useCippUserActions } from "../../../../components/CippComponents/CippUserActions.jsx";
+
+// Access and account controls that matter for temporary admin accounts after creation.
+// Full user actions (mailbox, OneDrive, licenses, etc.) stay on the Users page.
+const JIT_ADMIN_ACTION_LABELS = new Set([
+  "Create Temporary Access Pass",
+  "Re-require MFA registration",
+  "Set Per-User MFA",
+  "Set Sign In State",
+  "Reset Password",
+  "Require Password Change at Next Logon",
+  "Revoke all user sessions",
+]);
 
 const Page = () => {
+  const actions = [
+    ...useCippUserActions()
+      .filter((action) => JIT_ADMIN_ACTION_LABELS.has(action.label))
+      .map((action) =>
+        action.label === "Create Temporary Access Pass" ? { ...action, pinned: true } : action
+      ),
+    {
+      label: "End JIT Now",
+      type: "POST",
+      icon: <CippIcons.PlayArrow />,
+      url: "/api/ExecJITAdminEnd",
+      data: { RowKey: "jitAdminEndTaskId" },
+      confirmText:
+        "End JIT admin access for [userPrincipalName] now? This runs the expiration action chosen when the JIT admin was created (remove roles, disable or delete the user) instead of waiting for the expiration date. Vacation mode exclusions keep their own schedule, end those from the Vacation Mode page.",
+      multiPost: false,
+      // jitAdminEnabled is only set once the start has run; the expiration task id is only returned while one is planned
+      condition: (row) => Boolean(row?.jitAdminEnabled && row?.jitAdminEndTaskId),
+    },
+  ];
+
   const simpleColumns = [
     "userPrincipalName",
     "displayName",
@@ -30,11 +65,27 @@ const Page = () => {
     },
   ];
 
+  const offCanvas = {
+    extendedInfoFields: [
+      "id",
+      "userPrincipalName",
+      "displayName",
+      "accountEnabled",
+      "jitAdminEnabled",
+      "jitAdminStartDate",
+      "jitAdminExpiration",
+      "jitAdminReason",
+      "jitAdminCreatedBy",
+      "memberOf",
+    ],
+    actions,
+  };
+
   return (
     <CippTablePage
       cardButton={
         <>
-          <Button component={Link} href="jit-admin/add" startIcon={<AdminPanelSettings />}>
+          <Button component={Link} href="jit-admin/add" startIcon={<CippIcons.AdminPanelSettings />}>
             Add JIT Admin
           </Button>
         </>
@@ -44,10 +95,16 @@ const Page = () => {
       apiDataKey="Results"
       simpleColumns={simpleColumns}
       filters={filters}
+      actions={actions}
+      offCanvas={offCanvas}
     />
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+);
 
 export default Page;

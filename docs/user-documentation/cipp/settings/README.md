@@ -4,7 +4,7 @@ description: View and amend the settings for your CIPP instance.
 
 # Application Settings
 
-The General tab of the application settings brings together the instance-wide controls for your CIPP deployment: version information, password generation, DNS resolution, caching, backups, retention periods, and JIT admin limits. Each card operates independently and saves on its own, so there is no single submit action for the page.
+The General tab of the application settings brings together the instance-wide controls for your CIPP deployment: version information, password generation, DNS resolution, domain analyser exclusions, mail providers, caching, backups, retention periods, JIT admin limits and approval, the default BEC containment actions, and baseline expiry limits. Each card operates independently and saves on its own, so there is no single submit action for the page.
 
 ## Version
 
@@ -31,7 +31,7 @@ Any detail the instance cannot report is shown as **Unknown**. The version numbe
 The frontend and backend are versioned and deployed separately, so it is normal to see one flagged as out of date while the other is current during an upgrade. Both should match once the upgrade completes.
 {% endhint %}
 
-## Password Style
+## Password Configuration
 
 Shows the password generation settings currently in effect, displayed as a chip summarising the type and length.
 
@@ -40,7 +40,7 @@ Shows the password generation settings currently in effect, displayed as a chip 
 | Classic    | A randomised string of letters, numbers and symbols, sized by character count. The default is 14 characters.                                                  |
 | Passphrase | Several random words joined by a separator, sized by word count. The default is 4 words. Passphrases are usually easier for end users to read out and retype. |
 
-Selecting **Configure** opens the [password-config.md](password-config.md "mention") page, where the type, length, character sets and separator are set.
+Selecting **Configure** opens the [password-config.md](password-config.md "mention") page, where the type, length, character sets, and separator are set, along with which task notifications may include passwords.
 
 {% hint style="warning" %}
 If the card shows an error instead of the current setting, CIPP could not read the stored configuration. Open the configuration page and save the settings again to restore it.
@@ -54,9 +54,29 @@ Selects which public resolver CIPP uses, with Google and Cloudflare available. T
 This resolver is used by the [domains-analyser](../../tenant/standards/domains-analyser/ "mention") and the [individual-domains.md](../../tools/tenant-tools/individual-domains.md "mention") only. It has no effect on any other DNS resolution CIPP performs, so changing it will not alter behaviour elsewhere in the application.
 {% endhint %}
 
+## Domain Analyser Exclusions
+
+Lists domains that the [domains-analyser](../../tenant/standards/domains-analyser/ "mention") and the DKIM baseline leave out for every tenant, such as domains used for Teams telephony or session border controllers. Enter one pattern per line, using `*` as a wildcard, for example `*.voice.example.com`, then select **Save**. Matching domains are removed from the analyser at its next run.
+
+Each pattern must look like a domain, with optional wildcards. A pattern that does not is rejected and named in the error, and nothing is saved.
+
+{% hint style="info" %}
+A set of common service domains, such as those used by email signature services and Teams SBC providers, is always excluded and does not need adding here.
+{% endhint %}
+
+{% hint style="warning" %}
+The list applies to every tenant, so only users whose role reaches every tenant can change it.
+{% endhint %}
+
+## Mail Providers
+
+Shows how many mail providers CIPP can detect, for example **14 providers**. Mail providers are how the [domains-analyser](../../tenant/standards/domains-analyser/ "mention") recognises a domain's mail service from its DNS records.
+
+Selecting **Configure** opens the [mail-providers.md](mail-providers.md "mention") page, where you can add, override and test mail providers.
+
 ## Cache
 
-Clears the cached data CIPP holds, including the tenant list and analyser results.
+Clears the cached data CIPP holds, including the tenant list and analyser results, and then queues a refresh of every tenant. Clearing the cache requires the `CIPP.AppSettings.ReadWrite` permission on a role that covers all tenants.
 
 Selecting **Clear Cache** opens a confirmation dialog with one option.
 
@@ -96,18 +116,66 @@ Sets how long CIPP log entries are kept before automatic deletion.
 
 Enter the number of days and select **Save**.
 
-## JIT Admin Settings
+## Report Attachment Retention
 
-Caps how long a Just-In-Time admin account created through CIPP may remain active, which stops technicians from provisioning long-lived privileged accounts.
+Sets how long generated reports and oversized report attachments are kept.
 
-| Field                       | Description                                                                                                                                                                                             |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Maximum Duration (ISO 8601) | The longest duration a JIT admin account may be granted. Presets range from 1 hour to 30 days, and a custom ISO 8601 duration such as `PT6H` or `P21D` can be typed directly. Leave empty for no limit. |
+* **Generated reports**: every Report Builder report, whether generated on demand or by a schedule, is stored with its PDF so it can be opened again later. If the PDF cannot be stored, the report content is kept instead. Reports older than the retention period are deleted together with their PDFs.
+* **Oversized attachments**: an attachment that would take a scheduled report email over Microsoft's 4 MB limit is uploaded to storage instead, and the email links to it. Those files, and the download links pointing at them, are kept for the retention period.
 
-Select **Save Settings** to apply. The limit applies globally across all tenants, and any attempt to create a JIT admin account exceeding it is rejected.
+| Field | Description                                                                                                                         |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Days  | The retention period in days. The minimum is 7, the maximum is 180, and the default is 90. Values outside that range are rejected. A period saved above 180 days before the limit was introduced is treated as 180. |
+
+Enter the number of days and select **Save**. Cleanup runs daily at 1:00 AM and deletes reports and files past the retention period. Download links to deleted files stop working.
 
 {% hint style="info" %}
-Custom values must be valid ISO 8601 durations, so use forms such as `PT1H`, `P1D` or `P28D`. An invalid value prevents the card from saving.
+A download link expires after the retention period that applied when its email was sent. Changing the setting later does not extend links already sent.
+{% endhint %}
+
+## JIT Admin Settings
+
+Shows the current limits on Just-In-Time admin accounts as two chips: the maximum duration, or **No maximum duration**, and whether approval is on together with how many approval rules there are, for example **Approval on, 2 rules**, or **Approval off**.
+
+Selecting **Configure** opens the [jit-admin.md](jit-admin.md "mention") page, where the maximum duration is set and approval rules choose which JIT Admin requests need approving, by whom, and how many times.
+
+## BEC Remediation Defaults
+
+Shows how many of the business email compromise containment actions are switched on by default, for example **6 of 21 actions on by default**. The defaults decide which actions start selected when a compromised user is contained, and which run when a user is contained automatically.
+
+Selecting **Configure** opens the [bec-remediation.md](bec-remediation.md "mention") page, where each action is switched on or off.
+
+## User Preference Defaults
+
+Shows how many settings are enforced for all users, for example **1 of 4 settings enforced**.
+
+Selecting **Configure** opens the [user-defaults.md](user-defaults.md "mention") page, where the default preferences for everyone are set and individual settings can be enforced.
+
+## Baseline Deviation & Override Expiry
+
+Sets instance-wide expiry rules for accepted deviations and tenant overrides in [Baselines](../../tenant/baselines/README.md).
+
+| Field        | Description                                                                                                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default days | How many days ahead the expiry date is pre-filled when you accept a deviation or create an override. `0` leaves the date empty.                                                    |
+| Maximum days | The furthest ahead an expiry can be set. With a maximum set, an acceptance or override saved without an expiry is given the default, or the maximum where there is no default. `0` means no maximum. |
+
+Enter the values and select **Save**. Both accept 0 to 3650 days, and the default cannot be longer than the maximum.
+
+{% hint style="info" %}
+With a maximum set, the expiry field on the Baselines pages shows the limit in its label, and an expiry further away than the maximum is refused.
+{% endhint %}
+
+## App Package Storage
+
+Shows where the installers and packages uploaded for [application templates](../../endpoint/applications/application-templates.md) are stored. Each package can be up to 4 GB. On a CyberDrain-hosted instance, CIPP storage holds up to 10 GB of packages; once that is used, new uploads are refused until you delete templates you no longer need.
+
+To store as many packages as you need, connect your own Azure storage account: copy a connection string from **Access keys** on the storage account in the Azure portal, paste it in, and select **Connect**. CIPP checks it can reach the account before saving it. **Disconnect** goes back to CIPP storage.
+
+New uploads go to the storage selected here. Packages already uploaded stay where they were uploaded and keep working, so templates can use packages in both CIPP storage and your storage account.
+
+{% hint style="warning" %}
+A storage account can't be disconnected, or replaced with a different one, while application templates use packages stored in it. Delete those templates, or remove their uploaded packages, first.
 {% endhint %}
 
 ## Other Settings Tabs
@@ -119,7 +187,6 @@ The remaining application settings are grouped on their own tabs.
 | [branding.md](branding.md "mention")                 | Customises the logo and brand colour applied to generated reports and documents. |
 | [permissions.md](permissions.md "mention")           | Reviews and repairs the permissions held by the CIPP service principal.          |
 | [tenants.md](tenants.md "mention")                   | Manages which tenants CIPP sees, including exclusions and refresh.               |
-| [backend.md](backend.md "mention")                   | Provides direct links into the underlying Azure resources for your instance.     |
 | [notifications.md](notifications.md "mention")       | Configures where CIPP sends alerts, including email and webhook destinations.    |
 | [partner-webhooks.md](partner-webhooks.md "mention") | Sets up partner webhooks so new tenants are onboarded automatically.             |
 | [licenses.md](licenses.md "mention")                 | Manages licence exclusions used across reporting and alerting.                   |

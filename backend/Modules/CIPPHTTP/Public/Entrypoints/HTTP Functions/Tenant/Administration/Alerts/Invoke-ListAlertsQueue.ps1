@@ -36,10 +36,12 @@ function Invoke-ListAlertsQueue {
             RepeatsEvery    = 'When received'
             AlertComment    = $Task.AlertComment
             CustomSubject   = $Task.CustomSubject
+            Severity        = $Task.Severity
             Enabled         = $Task.Disabled -ne $true
             RawAlert        = @{
                 Conditions        = @($Conditions)
                 Actions           = @($($Task.Actions | ConvertFrom-Json -Depth 10 -ErrorAction SilentlyContinue))
+                BecActions        = @($($Task.BecActions | ConvertFrom-Json -Depth 10 -ErrorAction SilentlyContinue) | Where-Object { $_ })
                 Tenants           = @($Tenants)
                 type              = $Task.type
                 RowKey            = $Task.RowKey
@@ -47,6 +49,8 @@ function Invoke-ListAlertsQueue {
                 AlertComment      = $Task.AlertComment
                 CustomSubject     = $Task.CustomSubject
                 PsaTicketPriority = $Task.PsaTicketPriority
+                Severity          = $Task.Severity
+                SeverityEscalation = $Task.SeverityEscalation
             }
         }
 
@@ -119,7 +123,11 @@ function Invoke-ListAlertsQueue {
                             type  = $_.type ?? 'Tenant'
                         }
                     })
-                $ExcludedTenants = @()
+                # A legacy row's excludedTenants is a snapshot of every unselected tenant, ignored at
+                # run time and hidden here. A versioned row's is the operator's own picks.
+                if (-not $Task.TenantSelectionVersion) {
+                    $ExcludedTenants = @()
+                }
             } catch {
                 Write-Warning "Failed to parse Tenants for alert task $($Task.RowKey): $($_.Exception.Message)"
                 $TenantsForDisplay = @([PSCustomObject]@{
@@ -169,6 +177,7 @@ function Invoke-ListAlertsQueue {
             EventType       = 'Scheduled Task'
             RepeatsEvery    = $Task.Recurrence
             AlertComment    = $Task.AlertComment
+            Severity        = $Task.Severity
             RawAlert        = $Task
             ScriptName      = $ScriptName
             Enabled         = $Task.Disabled -ne $true

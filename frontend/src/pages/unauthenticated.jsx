@@ -1,7 +1,7 @@
 import Head from 'next/head'
+import { CippIcons } from '../utils/icon-registry'
 import { useMemo, useState } from 'react'
 import { Alert, Box, Button, Stack, SvgIcon, Typography } from '@mui/material'
-import { Microsoft, PersonOutlineOutlined, Refresh } from '@mui/icons-material'
 import { CippAuthShell } from '../components/CippComponents/CippAuthShell'
 import { CippImpersonationBanner } from '../components/CippComponents/CippImpersonationBanner'
 import { ApiGetCall, ApiPostCall } from '../api/ApiCall'
@@ -107,6 +107,15 @@ const Page = ({ reason = 'session' }) => {
   const hasIdentity = hasAuthIdentity(swaStatus?.data)
   const isSessionEnded = reason === 'session' && !(hasIdentity && orgData?.data?.message)
 
+  // Render the shell as soon as the auth state has settled either way. Gating on
+  // isSuccess alone left this page blank on an expired session under App Service
+  // EasyAuth: both /.auth/me and /api/me 302 to the cross-origin AAD login, the
+  // browser follows the redirect, and axios reports the CORS-blocked result as a
+  // network error — never a success, so neither probe was ever "successful". The
+  // session-ended prompt needs no data, so an errored probe is still enough to show it.
+  const authProbed =
+    orgData.isSuccess || orgData.isError || swaStatus.isSuccess || swaStatus.isError
+
   const sessionProps = {
     title: 'Sign in to CIPP',
     // reading localStorage during render is safe here: the gate below keeps this
@@ -116,7 +125,7 @@ const Page = ({ reason = 'session' }) => {
       ? 'Your session has expired. Sign in again to continue.'
       : 'Sign in with your Microsoft account to continue.',
     actionText: 'Sign in with Microsoft',
-    actionIcon: <Microsoft />,
+    actionIcon: <CippIcons.Microsoft />,
     actionHref: loginUrl(),
   }
 
@@ -145,7 +154,7 @@ const Page = ({ reason = 'session' }) => {
               color: 'text.primary'
             }}>
             <SvgIcon fontSize="small" sx={{ color: 'text.secondary' }}>
-              <PersonOutlineOutlined />
+              <CippIcons.PersonOutlineOutlined />
             </SvgIcon>
             <Typography variant="body2">
               Signed in as{' '}
@@ -159,7 +168,7 @@ const Page = ({ reason = 'session' }) => {
     ),
     // switching account is only offerable once we know which account is signed in
     actionText: signedInAs ? 'Sign in with a different account' : 'Login',
-    actionIcon: <Microsoft />,
+    actionIcon: <CippIcons.Microsoft />,
     actionHref: loginUrl(),
     secondaryText: canReturnHome ? 'Return to Home' : undefined,
     secondaryHref: canReturnHome ? '/' : undefined,
@@ -181,7 +190,7 @@ const Page = ({ reason = 'session' }) => {
           }}>
           <Button
             variant="outlined"
-            startIcon={<Refresh />}
+            startIcon={<CippIcons.Refresh />}
             onClick={handleRefreshAccess}
             disabled={refreshAccess.isPending}
           >
@@ -203,7 +212,7 @@ const Page = ({ reason = 'session' }) => {
       {/* If an impersonated role can't load /me, this page is what renders — the exit
           affordance must exist here or the user is stuck until they clear localStorage. */}
       <CippImpersonationBanner />
-      {(orgData.isSuccess || swaStatus.isSuccess) && Array.isArray(userRoles) && (
+      {authProbed && Array.isArray(userRoles) && (
         <CippAuthShell
           version={version?.data?.version}
           {...(isSessionEnded ? sessionProps : permissionProps)}

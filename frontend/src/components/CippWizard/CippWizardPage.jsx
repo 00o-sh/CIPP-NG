@@ -10,7 +10,7 @@ import {
   IconButton,
   SvgIcon,
 } from "@mui/material";
-import { Close } from "@mui/icons-material";
+import { CippIcons } from "../../utils/icon-registry";
 import { CippWizard } from "./CippWizard";
 import { useRouter } from "next/router";
 import { ArrowLeftIcon } from "@mui/x-date-pickers";
@@ -35,6 +35,7 @@ const CippWizardPage = (props) => {
     dialogIcon,
     relatedQueryKeys,
     completionButton,
+    initialStep,
     ...other
   } = props;
 
@@ -48,6 +49,7 @@ const CippWizardPage = (props) => {
       initialState={initialState}
       orientation={wizardOrientation}
       steps={steps}
+      initialStep={initialStep}
     />
   );
 
@@ -73,7 +75,7 @@ const CippWizardPage = (props) => {
           {dialogIcon}
           {wizardTitle}
           <IconButton aria-label="close" onClick={onClose} sx={{ ml: "auto" }}>
-            <Close />
+            <CippIcons.Close />
           </IconButton>
         </DialogTitle>
         <Divider />

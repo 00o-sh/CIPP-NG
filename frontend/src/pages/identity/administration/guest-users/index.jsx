@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
 import { ApiGetCallWithPagination } from '../../../../api/ApiCall'
 import { useSettings } from '../../../../hooks/use-settings'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 import { usePermissions } from '../../../../hooks/use-permissions'
+import { PermissionButton } from '../../../../utils/permissions'
+import { CippInviteGuestDrawer } from '../../../../components/CippComponents/CippInviteGuestDrawer.jsx'
+import { CippBulkInviteGuestDrawer } from '../../../../components/CippComponents/CippBulkInviteGuestDrawer.jsx'
 import {
   Card,
   CardActionArea,
@@ -14,24 +18,14 @@ import {
   Typography,
 } from '@mui/material'
 import { Box, Grid } from '@mui/system'
-import { EyeIcon, TrashIcon } from '@heroicons/react/24/outline'
-import {
-  Block,
-  CheckCircle,
-  GroupOutlined,
-  HourglassEmpty,
-  LockPerson,
-  PersonOff,
-  Send,
-  WarningAmber,
-} from '@mui/icons-material'
+import { isMultiTenant, tenantScope } from '../../../../utils/tenant-selection'
 
 const GUEST_STATUSES = [
-  { status: 'Active', color: 'success', icon: CheckCircle },
-  { status: 'Stale', color: 'error', icon: WarningAmber },
-  { status: 'Pending Acceptance', color: 'warning', icon: HourglassEmpty },
-  { status: 'Never Signed In', color: 'info', icon: PersonOff },
-  { status: 'Disabled', color: 'secondary', icon: Block },
+  { status: 'Active', color: 'success', icon: CippIcons.CheckCircle },
+  { status: 'Stale', color: 'error', icon: CippIcons.WarningAmber },
+  { status: 'Pending Acceptance', color: 'warning', icon: CippIcons.HourglassEmpty },
+  { status: 'Never Signed In', color: 'info', icon: CippIcons.PersonOff },
+  { status: 'Disabled', color: 'secondary', icon: CippIcons.Block },
 ]
 
 const SummaryCard = ({
@@ -93,17 +87,18 @@ const Page = () => {
     defaultCached: true,
     allowAllTenantSync: true,
     cacheColumns: ['CacheTimestamp'],
+    serverPagination: true,
   })
 
   const tenantQuery =
-    currentTenant === 'AllTenants' ? '[Tenant]' : currentTenant
+    isMultiTenant(currentTenant) ? '[Tenant]' : currentTenant
   const userHubLink = `/identity/administration/users/user?userId=[id]&tenantFilter=${tenantQuery}`
 
   // Same url/data/queryKey as the table below, so react-query shares one request
-  // between the summary cards and the table.
+  // between the summary cards and the table; data must match what CippTablePage builds.
   const guestData = ApiGetCallWithPagination({
     url: reportDB.resolvedApiUrl,
-    data: { tenantFilter: currentTenant },
+    data: { ...tenantScope(currentTenant), ...reportDB.resolvedApiData },
     queryKey: reportDB.resolvedQueryKey,
     waiting: true,
   })
@@ -111,7 +106,8 @@ const Page = () => {
   const guests = useMemo(
     () =>
       guestData.data?.pages?.flatMap((page) =>
-        Array.isArray(page) ? page : []
+        // Cached reads page as { Results, Metadata }; live reads stay a bare array.
+        Array.isArray(page) ? page : Array.isArray(page?.Results) ? page.Results : []
       ) ?? [],
     [guestData.data]
   )
@@ -149,7 +145,7 @@ const Page = () => {
         <SummaryCard
           title="Total Guests"
           count={guests.length}
-          icon={GroupOutlined}
+          icon={CippIcons.GroupOutlined}
           color="primary"
           selected={statusFilter === null}
           isFetching={guestData.isFetching}
@@ -179,13 +175,13 @@ const Page = () => {
       link: userHubLink,
       pinned: true,
       multiPost: false,
-      icon: <EyeIcon />,
+      icon: <CippIcons.EyeIcon />,
       color: 'success',
     },
     {
       label: 'Re-invite Guest',
       type: 'POST',
-      icon: <Send />,
+      icon: <CippIcons.Send />,
       url: '/api/AddGuest',
       data: { displayName: 'displayName', mail: 'mail', sendInvite: '!true' },
       confirmText: 'Are you sure you want to re-send the invitation to [mail]?',
@@ -197,7 +193,7 @@ const Page = () => {
     {
       label: 'Set Sign In State',
       type: 'POST',
-      icon: <LockPerson />,
+      icon: <CippIcons.LockPerson />,
       url: '/api/ExecDisableUser',
       data: { ID: 'id' },
       fields: [
@@ -220,7 +216,7 @@ const Page = () => {
     {
       label: 'Delete Guest',
       type: 'POST',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       url: '/api/RemoveUser',
       data: { ID: 'id', userPrincipalName: 'userPrincipalName' },
       confirmText: 'Are you sure you want to delete [userPrincipalName]?',
@@ -268,7 +264,27 @@ const Page = () => {
       <CippTablePage
         tableFilter={tableFilter}
         title={pageTitle}
+        cardButton={
+          // The invite drawers post to the selected tenant, so they need a single one.
+          currentTenant &&
+          !isMultiTenant(currentTenant) && (
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <CippInviteGuestDrawer
+                requiredPermissions={['Identity.User.ReadWrite']}
+                PermissionButton={PermissionButton}
+                relatedQueryKeys={['ListGuestUsers*']}
+              />
+              <CippBulkInviteGuestDrawer
+                requiredPermissions={['Identity.User.ReadWrite']}
+                PermissionButton={PermissionButton}
+                relatedQueryKeys={['ListGuestUsers*']}
+              />
+            </Box>
+          )
+        }
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         dataSourceControls={reportDB.controls}
         actions={actions}
@@ -279,6 +295,8 @@ const Page = () => {
         }}
         simpleColumns={simpleColumns}
         filters={filterList}
+        // Paged cache reads arrive in table walk order, not sorted like the unpaged report.
+        defaultSorting={[{ id: 'displayName', desc: false }]}
       />
       {reportDB.syncDialog}
     </>
@@ -286,7 +304,7 @@ const Page = () => {
 }
 
 Page.getLayout = (page) => (
-  <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>
 )
 
 export default Page

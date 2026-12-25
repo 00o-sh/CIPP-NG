@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { Button } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry";
+import { Button, Stack } from "@mui/material";
 import { Grid } from "@mui/system";
 import { useForm, useFormState } from "react-hook-form";
-import { Send } from "@mui/icons-material";
 import { CippOffCanvas } from "./CippOffCanvas";
 import CippFormComponent from "./CippFormComponent";
 import { CippApiResults } from "./CippApiResults";
@@ -14,6 +14,7 @@ export const CippInviteGuestDrawer = ({
   buttonText = "Invite Guest",
   requiredPermissions = [],
   PermissionButton = Button,
+  relatedQueryKeys = [],
 }) => {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const userSettingsDefaults = useSettings();
@@ -34,7 +35,7 @@ export const CippInviteGuestDrawer = ({
 
   const inviteGuest = ApiPostCall({
     urlFromData: true,
-    relatedQueryKeys: [`Users-${userSettingsDefaults.currentTenant}`],
+    relatedQueryKeys: [`Users-${userSettingsDefaults.currentTenant}`, ...relatedQueryKeys],
   });
 
   // Reset form fields on successful invitation
@@ -54,7 +55,7 @@ export const CippInviteGuestDrawer = ({
     inviteGuest.mutate({
       url: "/api/AddGuest",
       data: formData,
-      relatedQueryKeys: [`Users-${userSettingsDefaults.currentTenant}`],
+      relatedQueryKeys: [`Users-${userSettingsDefaults.currentTenant}`, ...relatedQueryKeys],
     });
   };
 
@@ -85,9 +86,9 @@ export const CippInviteGuestDrawer = ({
   return (
     <>
       <PermissionButton
-        requiredPermissions={requiredPermissions}
+        {...(PermissionButton !== Button ? { requiredPermissions } : {})}
         onClick={handleOpenDrawer}
-        startIcon={<Send />}
+        startIcon={<CippIcons.Send />}
       >
         {buttonText}
       </PermissionButton>
@@ -97,23 +98,26 @@ export const CippInviteGuestDrawer = ({
         onClose={handleCloseDrawer}
         size="md"
         footer={
-          <div style={{ display: "flex", gap: "8px", justifyContent: "flex-start" }}>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleSubmit}
-              disabled={inviteGuest.isLoading || !isValid}
-            >
-              {inviteGuest.isLoading
-                ? "Sending Invite..."
-                : inviteGuest.isSuccess
-                  ? "Send Another Invite"
-                  : "Send Invite"}
-            </Button>
-            <Button variant="outlined" onClick={handleCloseDrawer}>
-              Close
-            </Button>
-          </div>
+          <Stack spacing={2}>
+            <CippApiResults apiObject={inviteGuest} />
+            <div style={{ display: "flex", gap: "8px", justifyContent: "flex-start" }}>
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={handleSubmit}
+                disabled={inviteGuest.isPending || !isValid}
+              >
+                {inviteGuest.isPending
+                  ? "Sending Invite..."
+                  : inviteGuest.isSuccess
+                    ? "Send Another Invite"
+                    : "Send Invite"}
+              </Button>
+              <Button variant="outlined" onClick={handleCloseDrawer}>
+                Close
+              </Button>
+            </div>
+          </Stack>
         }
       >
         <Grid container spacing={2}>
@@ -171,8 +175,6 @@ export const CippInviteGuestDrawer = ({
               formControl={formControl}
             />
           </Grid>
-
-          <CippApiResults apiObject={inviteGuest} />
         </Grid>
       </CippOffCanvas>
     </>

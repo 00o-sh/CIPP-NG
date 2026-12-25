@@ -5,34 +5,88 @@ function Invoke-ExecListBackup {
     .ROLE
         CIPP.Backup.Read
     .DESCRIPTION
-        Lists stored CIPP backups, optionally narrowed by Type, tenantFilter or BackupName. NameOnly=true returns just the backup names and the items each one contains, without the backup payload.
+        Lists stored CIPP backups, optionally narrowed by Type, tenantFilter or BackupName. NameOnly=true returns just the backup names and the items each one contains, without the backup payload. One backup named by BackupName that is stored gzipped (one JSON object per line) is returned as that file, Content-Type application/gzip.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
-    $Type = $Request.Query.Type
-    $TenantFilter = $Request.Query.tenantFilter
+    $Type = $Request.Query.Type ? [string]$Request.Query.Type : 'CIPP'
+    if ($Type -notin @('CIPP', 'Scheduled')) {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = @{ Results = 'Type must be CIPP or Scheduled.' }
+            })
+    }
+
+    if ($Type -eq 'CIPP') {
+        # A CIPP backup holds the whole configuration, so reading one needs the same access as restoring one.
+        $CanManage = $false
+        try {
+            $RestoreRequest = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'ExecRestoreBackup' }; Headers = $Request.Headers; Query = [pscustomobject]@{}; Body = [pscustomobject]@{} }
+            $CanManage = [bool](Test-CIPPAccess -Request $RestoreRequest) -and @(Test-CIPPAccess -Request $Request -TenantList) -contains 'AllTenants'
+        } catch {
+            $CanManage = $false
+        }
+        if (-not $CanManage) {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::Forbidden
+                    Body       = @{ Results = 'CIPP backups can only be read by a user who can restore them.' }
+                })
+        }
+    }
+
+    $TenantFilter = $Request.Query.tenantFilter ?? $Request.Body.tenantFilter
     $NameOnly = $Request.Query.NameOnly -eq $true
     $BackupName = $Request.Query.BackupName
 
     $CippBackupParams = @{}
-    if ($Type) { $CippBackupParams.Type = $Type }
+    $CippBackupParams.Type = $Type
     if ($TenantFilter) { $CippBackupParams.TenantFilter = $TenantFilter }
     if ($BackupName) { $CippBackupParams.Name = $BackupName }
     if ($NameOnly) { $CippBackupParams.NameOnly = $NameOnly }
 
     $Result = Get-CIPPBackup @CippBackupParams
 
+    if ($Type -eq 'Scheduled') {
+        # Tenant backups are keyed '<tenant>_<date>'; keep only the tenants the caller may see.
+        $Result = $Result | ForEach-Object { [pscustomobject]@{ Tenant = ($_.RowKey -split '_')[0]; Row = $_ } } |
+            Select-CippAllowedTenantData -TenantProperty 'Tenant' | ForEach-Object { $_.Row }
+    }
+
+    $Named = @($Result)[0]
+    if ($BackupName -and -not $NameOnly -and @($Result).Count -eq 1 -and $Named.BlobResourcePath -like '*.gz') {
+        try {
+            $Blob = New-CIPPAzStorageRequest -Service 'blob' -Resource $Named.BlobResourcePath -ErrorAction Stop
+        } catch {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::InternalServerError
+                    Body       = @{ Results = "The backup file could not be read: $($_.Exception.Message)" }
+                })
+        }
+        return ([HttpResponseContext]@{
+                StatusCode  = [HttpStatusCode]::OK
+                ContentType = 'application/gzip'
+                Headers     = @{ 'Content-Disposition' = "attachment; filename=`"$($Named.RowKey).ndjson.gz`"" }
+                Body        = $Blob.Bytes
+            })
+    }
+
     if ($NameOnly) {
         try {
             $Processed = foreach ($item in $Result) {
-                $properties = $item.PSObject.Properties | Where-Object { $_.Name -notin @('TenantFilter', 'ETag', 'PartitionKey', 'RowKey', 'Timestamp', 'OriginalEntityId', 'SplitOverProps', 'PartIndex', 'Backup', 'BackupIsBlob') -and $_.Value }
-
                 if ($Type -eq 'Scheduled') {
+                    # A gzipped backup records its items and their entry counts in BackupItems.
+                    $ItemCounts = if ($item.BackupItems) { $item.BackupItems | ConvertFrom-Json -AsHashtable }
+                    $Items = if ($ItemCounts) {
+                        @(foreach ($Name in $ItemCounts.Keys) { if ($ItemCounts[$Name]) { $Name } })
+                    } else {
+                        ($item.PSObject.Properties | Where-Object { $_.Name -notin @('TenantFilter', 'ETag', 'PartitionKey', 'RowKey', 'Timestamp', 'OriginalEntityId', 'SplitOverProps', 'PartIndex', 'Backup', 'BackupIsBlob', 'BackupItems') -and $_.Value }).Name
+                    }
                     [PSCustomObject]@{
                         TenantFilter = $item.RowKey -match '^(.*?)_' | ForEach-Object { $matches[1] }
                         BackupName   = $item.RowKey
                         Timestamp    = $item.Timestamp
-                        Items        = $properties.Name
+                        Items        = $Items
+                        ItemCounts   = $ItemCounts
                     }
                 } else {
                     # Prefer stored indicator (BackupIsBlob) to avoid reading Backup field

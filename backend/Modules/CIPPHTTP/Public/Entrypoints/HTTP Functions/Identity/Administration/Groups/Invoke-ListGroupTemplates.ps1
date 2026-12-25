@@ -9,7 +9,7 @@ function Invoke-ListGroupTemplates {
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
-    Write-Host $Request.query.id
+    Write-Information $Request.query.id
 
     #List new policies
     $Table = Get-CippTable -tablename 'templates'
@@ -52,6 +52,7 @@ function Invoke-ListGroupTemplates {
                 licenses        = $data.licenses
                 aliases         = $data.aliases
                 hideFromGAL     = $data.hideFromGAL
+                owners          = $data.owners
                 GUID            = $_.RowKey
                 source          = $_.Source
                 isSynced        = (![string]::IsNullOrEmpty($_.SHA))

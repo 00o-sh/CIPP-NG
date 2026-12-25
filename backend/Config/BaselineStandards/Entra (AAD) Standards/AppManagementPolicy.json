@@ -2,7 +2,14 @@
   "name": "AppManagementPolicy",
   "label": "App Management Policy - Credential Restrictions",
   "cat": "Entra (AAD) Standards",
-  "tag": [],
+  "tag": [
+    "CIS M365 7.0.0 (5.1.5.3)",
+    "CIS M365 7.0.0 (5.1.5.4)",
+    "CIS M365 7.0.0 (5.1.5.5)",
+    "CIS M365 7.0.0 (5.1.5.6)",
+    "FedRAMP B-D (KSI-IAM-SNU)",
+    "FedRAMP B-D (KSI-SVC-ASM)"
+  ],
   "impact": "Medium Impact",
   "helpText": "Restricts how credentials can be added to applications and service principals: block password secrets, block custom passwords, and cap credential lifetimes.",
   "executiveText": "Enforces modern credential hygiene on application registrations - blocking long-lived or user-chosen application passwords limits the blast radius of leaked app secrets, a common attack path.",
@@ -10,7 +17,15 @@
   "impactColour": "warning",
   "addedDate": "2026-08-16",
   "powershellEquivalent": "Update-MgPolicyDefaultAppManagementPolicy",
-  "recommendedBy": [],
+  "appliesToTest": [
+    "CIS_5_1_5_3",
+    "CIS_5_1_5_4",
+    "CIS_5_1_5_5",
+    "CIS_5_1_5_6"
+  ],
+  "recommendedBy": [
+    "CIS"
+  ],
   "requiredCapabilities": [],
   "disabledFeatures": {
     "report": false,

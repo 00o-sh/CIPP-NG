@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { Block } from "@mui/icons-material";
 import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
 
 const Page = () => {
@@ -11,6 +11,7 @@ const Page = () => {
     syncTitle: "Sync Shared Mailbox Cache",
     allowToggle: true,
     defaultCached: false,
+    serverPagination: true,
   });
 
   const simpleColumns = [
@@ -18,6 +19,7 @@ const Page = () => {
     "UserPrincipalName",
     "displayName",
     "accountEnabled",
+    "lastSuccessfulSignInDateTime",
     "assignedLicenses",
     "onPremisesSyncEnabled",
     ...reportDB.cacheColumns.filter((c) => c !== "Tenant"),
@@ -28,13 +30,15 @@ const Page = () => {
       <CippTablePage
         title="Shared Mailbox with Enabled Account"
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         dataSourceControls={reportDB.controls}
         actions={[
           {
             label: "Block Sign In",
             type: "POST",
-            icon: <Block />,
+            icon: <CippIcons.Block />,
             url: "/api/ExecDisableUser",
             data: { ID: "id" },
             confirmText: "Are you sure you want to block the sign-in for this mailbox?",
@@ -46,6 +50,7 @@ const Page = () => {
             "UserPrincipalName",
             "displayName",
             "accountEnabled",
+            "lastSuccessfulSignInDateTime",
             "assignedLicenses",
             "onPremisesSyncEnabled",
           ],
@@ -63,7 +68,7 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>;
 
 export default Page;
 

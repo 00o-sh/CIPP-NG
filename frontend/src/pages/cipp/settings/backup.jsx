@@ -16,27 +16,17 @@ import {
   FormControl,
   FormLabel,
 } from "@mui/material";
+import { CippIcons } from "../../../utils/icon-registry"
 import { Layout as DashboardLayout } from "../../../layouts/index";
 import CippPageCard from "../../../components/CippCards/CippPageCard";
 import { ApiGetCall, ApiPostCall } from "../../../api/ApiCall";
 import { CippApiResults } from "../../../components/CippComponents/CippApiResults";
 import { CippInfoBar } from "../../../components/CippCards/CippInfoBar";
-import {
-  ArrowCircleRight,
-  CloudDownload,
-  CloudUpload,
-  EventRepeat,
-  History,
-  ManageHistory,
-  NextPlan,
-  SettingsBackupRestore,
-  Storage,
-} from "@mui/icons-material";
 import ReactTimeAgo from "react-time-ago";
 import { CippDataTable } from "../../../components/CippTable/CippDataTable";
 import { CippApiDialog } from "../../../components/CippComponents/CippApiDialog";
 import { CippRestoreWizard } from "../../../components/CippComponents/CippRestoreWizard";
-import { BackupValidator } from "../../../utils/backupValidation";
+import { BackupValidator, isGzipBackup, saveBlob } from "../../../utils/backupValidation";
 import { useEffect, useState } from "react";
 import { useDialog } from "../../../hooks/use-dialog";
 
@@ -171,37 +161,31 @@ const Page = () => {
     wizardDialog.handleOpen();
   };
 
-  const handleRestoreBackupUpload = (e) => {
+  const handleRestoreBackupUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      try {
-        const rawContent = evt.target.result;
-        const validation = BackupValidator.validateBackup(rawContent);
-        openWizardWithData({
-          file: { name: file.name, size: file.size, lastModified: new Date(file.lastModified) },
-          validation,
-          data: validation.data,
-        });
-      } catch (error) {
-        console.error("Backup validation error:", error);
-        openWizardWithData({
-          file: { name: file.name, size: file.size, lastModified: new Date(file.lastModified) },
-          validation: {
-            isValid: false,
-            errors: [`Validation failed: ${error.message}`],
-            warnings: [],
-            repaired: false,
-          },
-          data: null,
-        });
-      }
-      // Clear file input
-      e.target.value = null;
-    };
-    reader.readAsText(file);
+    const fileInfo = { name: file.name, size: file.size, lastModified: new Date(file.lastModified) };
+    try {
+      // A .gz download is read a line at a time; an older .json backup is one JSON document.
+      const validation = isGzipBackup(file)
+        ? await BackupValidator.validateGzipBackup(file)
+        : BackupValidator.validateBackup(await file.text());
+      openWizardWithData({ file: fileInfo, validation, data: validation.data });
+    } catch (error) {
+      console.error("Backup validation error:", error);
+      openWizardWithData({
+        file: fileInfo,
+        validation: {
+          isValid: false,
+          errors: [`Validation failed: ${error.message}`],
+          warnings: [],
+          repaired: false,
+        },
+        data: null,
+      });
+    }
+    // Clear file input
+    e.target.value = null;
   };
 
   const handleTableRestoreAction = (row) => {
@@ -220,18 +204,17 @@ const Page = () => {
       {
         url: `/api/ExecListBackup?BackupName=${row.BackupName}`,
         data: {},
+        responseType: "blob",
       },
       {
-        onSuccess: (data) => {
-          const jsonString = data?.data?.[0]?.Backup;
-          if (!jsonString) {
+        onSuccess: async (response) => {
+          try {
+            const validation = await BackupValidator.validateBackupResponse(response.data);
+            setValidationResult(validation);
+            setSelectedBackupData(validation.isValid && validation.data ? validation.data : null);
+          } finally {
             setWizardLoading(false);
-            return;
           }
-          const validation = BackupValidator.validateBackup(jsonString);
-          setValidationResult(validation);
-          setSelectedBackupData(validation.isValid && validation.data ? validation.data : null);
-          setWizardLoading(false);
         },
         onError: () => setWizardLoading(false),
       },
@@ -243,32 +226,30 @@ const Page = () => {
       {
         url: `/api/ExecListBackup?BackupName=${row.BackupName}`,
         data: {},
+        responseType: "blob",
       },
       {
-        onSuccess: (data) => {
-          const jsonString = data?.data?.[0]?.Backup;
+        onSuccess: async (response) => {
+          const file = response.data;
+          if (isGzipBackup(file)) {
+            saveBlob(file, `${row.BackupName}.ndjson.gz`);
+            return;
+          }
+          const jsonString = JSON.parse(await file.text())?.[0]?.Backup;
           if (!jsonString) {
             return;
           }
 
           // Validate the backup before downloading
           const validation = BackupValidator.validateBackup(jsonString);
-
-          let downloadContent = jsonString;
-          if (validation.repaired) {
-            // Use the repaired version if available
-            downloadContent = JSON.stringify(validation.data, null, 2);
-          }
-
-          const blob = new Blob([downloadContent], { type: "application/json" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `${row.BackupName}${validation.repaired ? "_repaired" : ""}.json`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
+          // Use the repaired version if available
+          const downloadContent = validation.repaired
+            ? JSON.stringify(validation.data, null, 2)
+            : jsonString;
+          saveBlob(
+            new Blob([downloadContent], { type: "application/json" }),
+            `${row.BackupName}${validation.repaired ? "_repaired" : ""}.json`,
+          );
         },
       },
     );
@@ -277,14 +258,14 @@ const Page = () => {
   const actions = [
     {
       label: "Restore Backup",
-      icon: <SettingsBackupRestore />,
+      icon: <CippIcons.SettingsBackupRestore />,
       noConfirm: true,
       customFunction: handleTableRestoreAction,
       hideBulk: true,
     },
     {
       label: "Download Backup",
-      icon: <CloudDownload />,
+      icon: <CippIcons.CloudDownload />,
       noConfirm: true,
       customFunction: handleDownloadBackupAction,
     },
@@ -306,12 +287,12 @@ const Page = () => {
               isFetching={backupList.isFetching}
               data={[
                 {
-                  icon: <Storage />,
+                  icon: <CippIcons.Storage />,
                   name: "Backup Count",
                   data: backupList.data?.length,
                 },
                 {
-                  icon: <History />,
+                  icon: <CippIcons.History />,
                   name: "Last Backup",
                   data: backupList.data?.[0]?.Timestamp ? (
                     <ReactTimeAgo date={backupList.data?.[0]?.Timestamp} />
@@ -320,7 +301,7 @@ const Page = () => {
                   ),
                 },
                 {
-                  icon: <EventRepeat />,
+                  icon: <CippIcons.EventRepeat />,
                   name: "Automatic Backups",
                   data:
                     scheduledBackup.data?.[0]?.Name === "Automated CIPP Backup"
@@ -328,7 +309,7 @@ const Page = () => {
                       : "Disabled",
                 },
                 {
-                  icon: <NextPlan />,
+                  icon: <CippIcons.NextPlan />,
                   name: "Next Backup",
                   data: <NextBackupRun date={scheduledBackup.data?.[0]?.ScheduledTime} />,
                 },
@@ -352,16 +333,16 @@ const Page = () => {
                     <Stack spacing={2} direction="row">
                       <Button
                         color="primary"
-                        startIcon={<ArrowCircleRight />}
+                        startIcon={<CippIcons.ArrowCircleRight />}
                         onClick={runBackupDialog.handleOpen}
                       >
                         Run Backup
                       </Button>
-                      <Button component="label" color="primary" startIcon={<CloudUpload />}>
+                      <Button component="label" color="primary" startIcon={<CippIcons.CloudUpload />}>
                         Restore From File
                         <input
                           hidden
-                          accept=".json"
+                          accept=".json,.gz"
                           type="file"
                           id="backup-upload"
                           onChange={handleRestoreBackupUpload}
@@ -371,7 +352,7 @@ const Page = () => {
                         scheduledBackup.data?.[0]?.Name !== "Automated CIPP Backup" && (
                           <Button
                             color="primary"
-                            startIcon={<ManageHistory />}
+                            startIcon={<CippIcons.ManageHistory />}
                             onClick={enableBackupDialog.handleOpen}
                           >
                             Schedule Backups
@@ -381,7 +362,7 @@ const Page = () => {
                         scheduledBackup.data?.[0]?.Name === "Automated CIPP Backup" && (
                           <Button
                             color="error"
-                            startIcon={<ManageHistory />}
+                            startIcon={<CippIcons.ManageHistory />}
                             onClick={disableBackupDialog.handleOpen}
                           >
                             Remove Schedule
@@ -496,6 +477,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

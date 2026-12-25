@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from "../../../layouts/index";
+import { CippIcons } from "../../../utils/icon-registry"
 import { HeaderedTabbedLayout } from "../../../layouts/HeaderedTabbedLayout";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -18,21 +19,6 @@ import {
   Drawer,
 } from "@mui/material";
 import { Grid } from "@mui/system";
-import {
-  Storage,
-  History,
-  EventRepeat,
-  Schedule,
-  SettingsBackupRestore,
-  Settings,
-  CheckCircle,
-  Cancel,
-  Delete,
-  Sync,
-  CloudDownload,
-  Visibility,
-  Close,
-} from "@mui/icons-material";
 import { useSettings } from "../../../hooks/use-settings";
 import { ApiGetCall, ApiPostCall } from "../../../api/ApiCall";
 import { CippPropertyListCard } from "../../../components/CippCards/CippPropertyListCard";
@@ -47,11 +33,15 @@ import ReactTimeAgo from "react-time-ago";
 import tabOptions from "./tabOptions.json";
 import { useRouter } from "next/router";
 import { CippHead } from "../../../components/CippComponents/CippHead";
+import { isMultiTenant } from "../../../utils/tenant-selection";
+import { useTenantLabel } from "../../../hooks/use-tenant-label";
+import { isGzipBackup, readTenantBackup, saveBlob } from "../../../utils/backupValidation";
 
 const Page = () => {
   const router = useRouter();
   const { templateId } = router.query;
   const settings = useSettings();
+  const tenantLabel = useTenantLabel(settings.currentTenant);
   const removeDialog = useDialog();
   const tenantFilterForm = useForm({ defaultValues: { tenantFilter: null } });
   const backupTenantFilter = useWatch({ control: tenantFilterForm.control, name: "tenantFilter" });
@@ -109,24 +99,21 @@ const Page = () => {
         data: {
           tenantFilter: backup.tenantSource,
         },
+        responseType: "blob",
       },
       {
-        onSuccess: (data) => {
-          const jsonString = data?.data?.[0]?.Backup;
+        onSuccess: async (response) => {
+          const file = response.data;
+          if (isGzipBackup(file)) {
+            saveBlob(file, `${backup.name}.ndjson.gz`);
+            return;
+          }
+          const jsonString = JSON.parse(await file.text())?.[0]?.Backup;
           if (!jsonString) {
             console.error("No backup data returned");
             return;
           }
-
-          const blob = new Blob([jsonString], { type: "application/json" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `${backup.name}.json`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
+          saveBlob(new Blob([jsonString], { type: "application/json" }), `${backup.name}.json`);
         },
       },
     );
@@ -145,18 +132,11 @@ const Page = () => {
         data: {
           tenantFilter: backup.tenantSource,
         },
+        responseType: "blob",
       },
       {
-        onSuccess: (data) => {
-          const jsonString = data?.data?.[0]?.Backup;
-          if (jsonString) {
-            try {
-              const parsedData = JSON.parse(jsonString);
-              setBackupContent(parsedData);
-            } catch (error) {
-              console.error("Failed to parse backup data:", error);
-            }
-          }
+        onSuccess: async (response) => {
+          setBackupContent(await readTenantBackup(response.data));
           setIsLoadingBackup(false);
         },
         onError: () => {
@@ -175,7 +155,7 @@ const Page = () => {
   // Filter backup data by selected tenant if in AllTenants view
   const selectedTenantValue = backupTenantFilter?.value ?? backupTenantFilter;
   const tenantFilteredBackupData =
-    settings.currentTenant === "AllTenants" &&
+    isMultiTenant(settings.currentTenant) &&
     selectedTenantValue &&
     selectedTenantValue !== "AllTenants"
       ? filteredBackupData.filter((backup) => backup.TenantFilter === selectedTenantValue)
@@ -190,12 +170,11 @@ const Page = () => {
   }));
 
   // Process existing backup configuration
-  const currentConfig = Array.isArray(existingBackupConfig.data)
-    ? existingBackupConfig.data.find(
-        (tenant) =>
-          tenant.Tenant.value === settings.currentTenant || tenant.Tenant.value === "AllTenants",
-      )
-    : null;
+  const backupTasks = Array.isArray(existingBackupConfig.data) ? existingBackupConfig.data : [];
+  const currentConfig =
+    backupTasks.find((task) => task.Tenant?.value === settings.currentTenant) ??
+    backupTasks.find((task) => task.Tenant?.value === "AllTenants") ??
+    null;
   const hasExistingConfig = currentConfig && currentConfig.Parameters?.ScheduledBackupValues;
 
   // Create property items for current configuration
@@ -246,6 +225,7 @@ const Page = () => {
     if (values.intuneprotection) enabledComponents.push("Intune Protection");
     if (values.antispam) enabledComponents.push("Anti-Spam");
     if (values.antiphishing) enabledComponents.push("Anti-Phishing");
+    if (values.teamsvoice) enabledComponents.push("Teams Phone Numbers");
     if (values.CippWebhookAlerts) enabledComponents.push("CIPP Webhook Alerts");
     if (values.CippScriptedAlerts) enabledComponents.push("CIPP Scripted Alerts");
     if (values.CippCustomVariables) enabledComponents.push("Custom Variables");
@@ -256,12 +236,12 @@ const Page = () => {
   // Info bar data following CIPP patterns
   const infoBarData = [
     {
-      icon: <Storage />,
+      icon: <CippIcons.Storage />,
       name: "Total Backups",
       data: filteredBackupData?.length || 0,
     },
     {
-      icon: <History />,
+      icon: <CippIcons.History />,
       name: "Last Backup",
       data: filteredBackupData?.[0]?.Timestamp ? (
         <ReactTimeAgo date={filteredBackupData[0].Timestamp} />
@@ -270,12 +250,12 @@ const Page = () => {
       ),
     },
     {
-      icon: <EventRepeat />,
+      icon: <CippIcons.EventRepeat />,
       name: "Tenant Scope",
-      data: settings.currentTenant === "AllTenants" ? "All Tenants" : settings.currentTenant,
+      data: tenantLabel,
     },
     {
-      icon: <Schedule />,
+      icon: <CippIcons.Schedule />,
       name: "Configuration",
       data: hasExistingConfig ? "Configured" : "Not Configured",
     },
@@ -304,7 +284,7 @@ const Page = () => {
                     sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
                   >
                     <Typography variant="h6" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                      <Settings color="primary" />
+                      <CippIcons.Settings color="primary" />
                       Current Configuration
                     </Typography>
                     {!hasExistingConfig ? (
@@ -321,7 +301,7 @@ const Page = () => {
                     ) : (
                       <Button
                         onClick={removeDialog.handleOpen}
-                        startIcon={<Delete />}
+                        startIcon={<CippIcons.Delete />}
                         color="error"
                       >
                         Remove Backup Schedule
@@ -349,7 +329,7 @@ const Page = () => {
                         size="small"
                         title="Refresh Configuration"
                       >
-                        <Sync />
+                        <CippIcons.Sync />
                       </IconButton>
                     }
                   />
@@ -365,7 +345,7 @@ const Page = () => {
                             label={component}
                             color="success"
                             size="small"
-                            icon={<CheckCircle />}
+                            icon={<CippIcons.CheckCircle />}
                           />
                         ))}
                         {getEnabledComponents().length === 0 && (
@@ -373,7 +353,7 @@ const Page = () => {
                             label="No components configured"
                             color="default"
                             size="small"
-                            icon={<Cancel />}
+                            icon={<CippIcons.Cancel />}
                           />
                         )}
                       </Box>
@@ -384,7 +364,7 @@ const Page = () => {
                 <Alert severity="info">
                   <AlertTitle>No Backup Configuration</AlertTitle>
                   No backup schedule is currently configured for{" "}
-                  {settings.currentTenant === "AllTenants" ? "AllTenants" : settings.currentTenant}.
+                  {tenantLabel}.
                   Click "Add Backup Schedule" to create an automated backup configuration that will apply to all tenants.
                   A tenant specific backup can exist alongside a global backup, and will run according to its own schedule.
                 </Alert>
@@ -410,7 +390,7 @@ const Page = () => {
                     }}
                   >
                     <Typography variant="h6" sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                      <History color="primary" />
+                      <CippIcons.History color="primary" />
                       Backup History
                     </Typography>
                     <Stack
@@ -420,7 +400,7 @@ const Page = () => {
                         alignItems: "center",
                         width: { xs: "100%", md: "auto" }
                       }}>
-                      {settings.currentTenant === "AllTenants" && (
+                      {isMultiTenant(settings.currentTenant) && (
                         <Box sx={{ minWidth: { md: 250 }, flexGrow: 1 }}>
                           <CippFormTenantSelector
                             formControl={tenantFilterForm}
@@ -438,7 +418,7 @@ const Page = () => {
                         size="small"
                         title="Refresh Backup History"
                       >
-                        <Sync />
+                        <CippIcons.Sync />
                       </IconButton>
                     </Stack>
                   </Box>
@@ -446,16 +426,16 @@ const Page = () => {
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
-                    {settings.currentTenant === "AllTenants"
-                      ? "Viewing backups for all tenants."
+                    {isMultiTenant(settings.currentTenant)
+                      ? `Viewing backups for ${tenantLabel}.`
                       : `Viewing backups for ${settings.currentTenant} and global backups.`}
                   </Typography>
 
                   {filteredBackupData.length === 0 && !backupList.isFetching ? (
                     <Alert severity="info">
                       <AlertTitle>No Backup History</AlertTitle>
-                      {settings.currentTenant === "AllTenants"
-                        ? "No backups exist for any tenant."
+                      {isMultiTenant(settings.currentTenant)
+                        ? `No backups found for ${tenantLabel}.`
                         : `No backups found for ${settings.currentTenant}.`}
                     </Alert>
                   ) : backupList.isFetching ? (
@@ -495,7 +475,7 @@ const Page = () => {
                                     }}>
                                       <ReactTimeAgo date={backup.timestamp} />
                                     </Typography>
-                                    {settings.currentTenant === "AllTenants" && (
+                                    {isMultiTenant(settings.currentTenant) && (
                                       <Chip
                                         label={`Tenant: ${backup.tenantSource}`}
                                         size="small"
@@ -513,7 +493,7 @@ const Page = () => {
                                     <Button
                                       size="small"
                                       variant="outlined"
-                                      startIcon={<Visibility />}
+                                      startIcon={<CippIcons.EyeIcon />}
                                       onClick={() => handleOpenBackupPreview(backup)}
                                     >
                                       Preview
@@ -521,7 +501,7 @@ const Page = () => {
                                     <Button
                                       size="small"
                                       variant="outlined"
-                                      startIcon={<CloudDownload />}
+                                      startIcon={<CippIcons.CloudDownload />}
                                       onClick={() => handleDownloadBackup(backup)}
                                     >
                                       Download
@@ -532,7 +512,7 @@ const Page = () => {
                                       backupData={backup}
                                       size="small"
                                       variant="contained"
-                                      startIcon={<SettingsBackupRestore />}
+                                      startIcon={<CippIcons.SettingsBackupRestore />}
                                     />
                                   </Stack>
                                 </Box>
@@ -590,7 +570,7 @@ const Page = () => {
               )}
             </Typography>
             <IconButton onClick={handleCloseDrawer}>
-              <Close />
+              <CippIcons.Close />
             </IconButton>
           </Stack>
           {isLoadingBackup ? (
@@ -618,23 +598,23 @@ const Page = () => {
           data: { ID: currentConfig?.RowKey },
           confirmText:
             "Are you sure you want to remove this backup schedule? This will stop automatic backups but won't delete existing backup files.",
+          onSuccess: () => {
+            // Refresh both queries when a backup schedule is removed
+            setTimeout(() => {
+              backupList.refetch();
+              existingBackupConfig.refetch();
+            }, 2000);
+          },
         }}
         relatedQueryKeys={[
           `BackupTasks-${settings.currentTenant}`,
           `BackupList-${settings.currentTenant}`,
         ]}
-        onSuccess={() => {
-          // Refresh both queries when a backup schedule is removed
-          setTimeout(() => {
-            backupList.refetch();
-            existingBackupConfig.refetch();
-          }, 2000);
-        }}
       />
     </HeaderedTabbedLayout>
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

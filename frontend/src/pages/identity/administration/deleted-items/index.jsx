@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { RestoreFromTrash, Warning } from "@mui/icons-material";
 
 const Page = () => {
   const pageTitle = "Deleted Items";
@@ -9,7 +9,7 @@ const Page = () => {
     {
       label: "Restore Object",
       type: "POST",
-      icon: <RestoreFromTrash />,
+      icon: <CippIcons.RestoreFromTrash />,
       url: "/api/ExecRestoreDeleted",
       data: { ID: "id", userPrincipalName: "userPrincipalName", displayName: "displayName" },
       confirmText: "Are you sure you want to restore this object?",
@@ -18,7 +18,7 @@ const Page = () => {
     {
       label: "Permanently Delete Object",
       type: "POST",
-      icon: <Warning />,
+      icon: <CippIcons.Warning />,
       url: "/api/RemoveDeletedObject",
       data: { ID: "id", userPrincipalName: "userPrincipalName", displayName: "displayName" },
       confirmText:
@@ -41,6 +41,10 @@ const Page = () => {
       "city", // City
       "department", // Department
       "onPremisesLastSyncDateTime", // OnPrem Last Sync
+      "deviceId", // Device ID
+      "operatingSystem", // OS
+      "trustType", // Join Type
+      "approximateLastSignInDateTime", // Last Sign-In
       "id", // Unique ID
     ],
     actions: actions,
@@ -54,6 +58,20 @@ const Page = () => {
     "onPremisesSyncEnabled", // AD Synced
   ];
 
+  const typeFilter = (filterName, type) => ({
+    filterName,
+    value: [{ id: "TargetType", value: type, filterFn: "equals" }],
+    type: "column",
+  });
+
+  const filters = [
+    typeFilter("Users", "User"),
+    typeFilter("Groups", "Group"),
+    typeFilter("Devices", "Device"),
+    typeFilter("Applications", "Application"),
+    typeFilter("Service Principals", "Service Principal"),
+  ];
+
   return (
     <CippTablePage
       title={pageTitle}
@@ -61,6 +79,7 @@ const Page = () => {
       actions={actions}
       offCanvas={offCanvas}
       simpleColumns={columns}
+      filters={filters}
     />
   );
 };

@@ -10,6 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
+import { CippIcons } from '../../utils/icon-registry'
 import { visuallyHidden } from '@mui/utils'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
@@ -18,26 +19,19 @@ import { useSettings } from '../../hooks/use-settings'
 import { useIsMobileLayout } from '../../hooks/use-breakpoint'
 import { ApiGetCall } from '../../api/ApiCall.jsx'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  Add,
-  Check,
-  Delete as DeleteIcon,
-  Edit,
-  KeyboardArrowDown,
-  MoreVert,
-  Refresh as RefreshIcon,
-  Sync,
-} from '@mui/icons-material'
 import CippFormComponent from './CippFormComponent'
 import { CippAddTestReportDrawer } from './CippAddTestReportDrawer'
 import { CippApiDialog } from './CippApiDialog'
 import { CippBottomSheet } from './CippBottomSheet'
 import { useSheetHandoff } from '../../hooks/use-sheet-handoff'
+import { useTenantLabel } from '../../hooks/use-tenant-label'
+import { tenantScope } from '../../utils/tenant-selection'
 
 export const CippReportToolbar = () => {
   const settings = useSettings()
   const router = useRouter()
   const { currentTenant } = settings
+  const tenantLabel = useTenantLabel(currentTenant)
   const queryClient = useQueryClient()
   const isMobile = useIsMobileLayout()
   const [deleteDialog, setDeleteDialog] = useState({ open: false })
@@ -49,10 +43,7 @@ export const CippReportToolbar = () => {
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false)
   const [editDrawerOpen, setEditDrawerOpen] = useState(false)
 
-  const defaultReportId =
-    settings.UserSpecificSettings?.defaultTestSuite?.value ||
-    settings.defaultTestSuite?.value ||
-    'ztna'
+  const defaultReportId = settings.defaultTestSuite?.value || 'ztna'
   const selectedReport =
     router.isReady && !router.query.reportId
       ? defaultReportId
@@ -139,7 +130,7 @@ export const CippReportToolbar = () => {
       {...(withRefreshAction && {
         customAction: {
           position: 'outside',
-          icon: <RefreshIcon fontSize="small" />,
+          icon: <CippIcons.Refresh fontSize="small" />,
           tooltip: 'Refresh test suites',
           onClick: handleRefresh,
         },
@@ -179,14 +170,14 @@ export const CippReportToolbar = () => {
             <Box component="span" sx={visuallyHidden}>
               switch test suite
             </Box>
-            <KeyboardArrowDown sx={{ flexShrink: 0, ml: 'auto', opacity: 0.7, fontSize: 18 }} />
+            <CippIcons.KeyboardArrowDown sx={{ flexShrink: 0, ml: 'auto', opacity: 0.7, fontSize: 18 }} />
           </ButtonBase>
           <IconButton
             aria-label="Test suite actions"
             onClick={() => setActionSheetOpen(true)}
             sx={{ minWidth: 44, minHeight: 44 }}
           >
-            <MoreVert />
+            <CippIcons.MoreVert />
           </IconButton>
         </Box>
       ) : (
@@ -208,7 +199,7 @@ export const CippReportToolbar = () => {
               px: 2,
             }}
             onClick={openRefreshDialog}
-            startIcon={<RefreshIcon />}
+            startIcon={<CippIcons.Refresh />}
           >
             Refresh
           </Button>
@@ -238,7 +229,7 @@ export const CippReportToolbar = () => {
                 variant="contained"
                 color="error"
                 disabled={isBuiltIn}
-                startIcon={<DeleteIcon />}
+                startIcon={<CippIcons.Delete />}
                 sx={{
                   fontWeight: 'bold',
                   textTransform: 'none',
@@ -288,7 +279,7 @@ export const CippReportToolbar = () => {
                         variant: 'caption',
                       }
                     }} />
-                  {selected && <Check fontSize="small" color="primary" sx={{ ml: 1 }} />}
+                  {selected && <CippIcons.Check fontSize="small" color="primary" sx={{ ml: 1 }} />}
                 </ListItemButton>
               );
             })}
@@ -309,7 +300,7 @@ export const CippReportToolbar = () => {
                 onClick={() => actionSheet.run(() => setCreateDrawerOpen(true))}
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>
-                  <Add fontSize="small" />
+                  <CippIcons.Add fontSize="small" />
                 </ListItemIcon>
                 <ListItemText primary="Create Suite" />
               </ListItemButton>
@@ -318,7 +309,7 @@ export const CippReportToolbar = () => {
                 onClick={() => actionSheet.run(() => openRefreshDialog())}
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>
-                  <RefreshIcon fontSize="small" />
+                  <CippIcons.Refresh fontSize="small" />
                 </ListItemIcon>
                 <ListItemText primary="Run Tests" secondary="Refresh cached data or re-run tests" />
               </ListItemButton>
@@ -328,7 +319,7 @@ export const CippReportToolbar = () => {
                 onClick={() => actionSheet.run(() => setEditDrawerOpen(true))}
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>
-                  <Edit fontSize="small" />
+                  <CippIcons.Edit fontSize="small" />
                 </ListItemIcon>
                 <ListItemText
                   primary="Edit Suite"
@@ -344,7 +335,7 @@ export const CippReportToolbar = () => {
                 onClick={() => actionSheet.run(() => openDeleteDialog())}
               >
                 <ListItemIcon sx={{ minWidth: 40, color: 'error.main' }}>
-                  <DeleteIcon fontSize="small" />
+                  <CippIcons.Delete fontSize="small" />
                 </ListItemIcon>
                 <ListItemText
                   primary="Delete Suite"
@@ -356,7 +347,7 @@ export const CippReportToolbar = () => {
                 onClick={() => actionSheet.run(() => handleRefresh())}
               >
                 <ListItemIcon sx={{ minWidth: 40 }}>
-                  <Sync fontSize="small" />
+                  <CippIcons.Sync fontSize="small" />
                 </ListItemIcon>
                 <ListItemText primary="Reload suite list" />
               </ListItemButton>
@@ -410,8 +401,8 @@ export const CippReportToolbar = () => {
         api={{
           url: '/api/ExecTestRun',
           type: 'POST',
-          data: { tenantFilter: currentTenant },
-          confirmText: `Choose what to refresh for ${currentTenant}. A full refresh can take up to 2 hours; tests-only is much faster when the cache is already populated.`,
+          data: { ...tenantScope(currentTenant) },
+          confirmText: `Choose what to refresh for ${tenantLabel}. A full refresh can take up to 2 hours; tests-only is much faster when the cache is already populated.`,
           relatedQueryKeys: [`${currentTenant}-ListTests-${selectedReport}`],
         }}
       />

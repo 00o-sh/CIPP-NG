@@ -8,6 +8,7 @@
   useRef,
   useState,
 } from 'react'
+import { CippIcons } from '../utils/icon-registry'
 import {
   Box,
   ButtonBase,
@@ -37,7 +38,6 @@ import rehypeRaw from 'rehype-raw'
 import { unified } from 'unified'
 import packageInfo from '../../public/version.json'
 import { ApiGetCall } from '../api/ApiCall'
-import { Check, Close, GitHub, KeyboardArrowDown, MoreHoriz } from '@mui/icons-material'
 import { CippAutoComplete } from './CippComponents/CippAutocomplete'
 
 const RELEASE_COOKIE_KEY = 'cipp_release_notice'
@@ -441,7 +441,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
             <Box component="span" sx={visuallyHidden}>
               switch release
             </Box>
-            <KeyboardArrowDown sx={{ flexShrink: 0, opacity: 0.7, fontSize: 20 }} />
+            <CippIcons.KeyboardArrowDown sx={{ flexShrink: 0, opacity: 0.7, fontSize: 20 }} />
           </ButtonBase>
         ) : (
           <Stack
@@ -479,7 +479,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
           onClick={handleRemindLater}
           sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: 1 }}
         >
-          <Close fontSize="small" />
+          <CippIcons.Close fontSize="small" />
         </IconButton>
       </DialogTitle>
       <DialogContent
@@ -488,6 +488,9 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
           pt: 1,
           pb: 0,
           flex: 1,
+          // Flex children default to min-height:auto and refuse to shrink below their
+          // content, so the notes box below could never scroll. This lets it.
+          minHeight: 0,
           display: 'flex',
           // Drop MUI's default side padding; prose padding lives on the scroll box /
           // banners instead. Theme hides the mobile gutter entirely below `lg`.
@@ -526,11 +529,11 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
             <Box
               sx={{
                 flexGrow: 1,
-                // dvh tracks the visible viewport; 100vh over-reports it on mobile browsers
-                // with collapsing chrome, so the notes ran past the bottom of the screen.
-                maxHeight: fullScreen
-                  ? { xs: 'calc(100dvh - 200px)', md: 'calc(100vh - 260px)' }
-                  : 600,
+                minHeight: 0,
+                // Fullscreen: the paper is a fixed-height flex column, so flex sizes this box
+                // to whatever the title and actions leave — a pixel cap left a dead band above
+                // the actions on phones. Centred dialogs have no fixed height, so cap those.
+                maxHeight: fullScreen ? undefined : 600,
                 overflowY: 'auto',
                 // Padding is on the scroll box so the markdown stays clear of any track.
                 px: { xs: 2, md: 3 },
@@ -621,7 +624,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
             target="_blank"
             variant="text"
             size="small"
-            startIcon={<GitHub />}
+            startIcon={<CippIcons.GitHub />}
             sx={{ mr: { md: 'auto' } }}
           >
             View release notes on GitHub
@@ -666,7 +669,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
               borderRadius: 1,
             }}
           >
-            <MoreHoriz />
+            <CippIcons.MoreHoriz />
           </IconButton>
         </Box>
       </DialogActions>
@@ -691,7 +694,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
                 <ListItemText primary={option.label} slotProps={{
                   primary: { noWrap: true }
                 }} />
-                {selected && <Check fontSize="small" color="primary" />}
+                {selected && <CippIcons.Check fontSize="small" color="primary" />}
               </ListItemButton>
             );
           })}
@@ -712,7 +715,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
             sx={{ minHeight: 48 }}
           >
             <ListItemIcon sx={{ minWidth: 40 }}>
-              <GitHub fontSize="small" />
+              <CippIcons.GitHub fontSize="small" />
             </ListItemIcon>
             <ListItemText primary="View release notes on GitHub" />
           </ListItemButton>
@@ -724,7 +727,7 @@ export const ReleaseNotesDialog = forwardRef((_props, ref) => {
             sx={{ minHeight: 48 }}
           >
             <ListItemIcon sx={{ minWidth: 40 }}>
-              <Close fontSize="small" />
+              <CippIcons.Close fontSize="small" />
             </ListItemIcon>
             <ListItemText primary="Don't show again" />
           </ListItemButton>

@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { CippIcons } from "../../utils/icon-registry";
 import { Box, Button, IconButton, Typography, Alert, Paper } from "@mui/material";
 import { Grid } from "@mui/system";
-import { Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material";
 import CippFormComponent from "./CippFormComponent";
 import { CippFormCondition } from "./CippFormCondition";
 import { useWatch } from "react-hook-form";
@@ -12,6 +12,10 @@ import {
   getTenantGroupsQuery,
 } from "../../utils/get-cipp-tenant-group-options";
 import { ApiGetCallWithPagination } from "../../api/ApiCall";
+
+// Equals/Not Equals compare against one value; In/Not In take a list
+const singleValueOperators = ["eq", "ne"];
+const listPickerTypes = ["license", "servicePlan", "delegatedAccess", "tenantGroup"];
 
 const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
   const [ruleCount, setRuleCount] = useState(1);
@@ -31,6 +35,20 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
   });
 
   const propertyOptions = getTenantGroupPropertyOptions();
+
+  // Reshape a picked value when the operator switches between one value and a list
+  useEffect(() => {
+    (watchedRules || []).forEach((rule, index) => {
+      if (!listPickerTypes.includes(rule?.property?.type) || !rule?.operator?.value) return;
+      if (rule.value === undefined || rule.value === null) return;
+      const single = singleValueOperators.includes(rule.operator.value);
+      if (single && Array.isArray(rule.value)) {
+        formControl.setValue(`${name}.${index}.value`, rule.value[0] ?? null);
+      } else if (!single && !Array.isArray(rule.value)) {
+        formControl.setValue(`${name}.${index}.value`, [rule.value]);
+      }
+    });
+  }, [watchedRules, formControl, name]);
 
   // Fetch tenant groups using ApiGetCallWithPagination
   const tenantGroupsQuery = ApiGetCallWithPagination(getTenantGroupsQuery());
@@ -86,6 +104,9 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
     const propertyType = rule?.property?.type;
     return getTenantGroupOperatorOptions(propertyType);
   };
+
+  const isSingleValue = (ruleIndex) =>
+    singleValueOperators.includes(watchedRules?.[ruleIndex]?.operator?.value);
 
   const renderRule = (ruleIndex) => {
     const isFirstRule = ruleIndex === 0;
@@ -192,6 +213,23 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
                     />
                   </Grid>
                 </Grid>
+              ) : watchedRules?.[ruleIndex]?.property?.type === "mailProvider" ? (
+                <CippFormComponent
+                  type="autoComplete"
+                  name={`${name}.${ruleIndex}.value`}
+                  label="Value"
+                  formControl={formControl}
+                  required
+                  placeholder="Select value"
+                  multiple={false}
+                  api={{
+                    url: "/api/ListMailProviders?includeUnknown=true",
+                    labelField: "Name",
+                    valueField: "Name",
+                    queryKey: "ListMailProviders",
+                    excludeTenantFilter: true,
+                  }}
+                />
               ) : watchedRules?.[ruleIndex]?.property?.type === "gdapAge" ? (
                 <CippFormComponent
                   type="number"
@@ -204,9 +242,11 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
                 />
               ) : (
                 <CippFormComponent
+                  key={`${ruleIndex}-${isSingleValue(ruleIndex)}`}
                   type="autoComplete"
                   name={`${name}.${ruleIndex}.value`}
                   label="Value"
+                  multiple={!isSingleValue(ruleIndex)}
                   options={getValueOptions(ruleIndex)}
                   formControl={formControl}
                   required
@@ -224,7 +264,7 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
           <Grid size={{ md: 1, xs: 12 }} sx={{ display: "flex", justifyContent: "center" }}>
             {canRemove && (
               <IconButton color="error" onClick={() => removeRule(ruleIndex)} size="small">
-                <DeleteIcon />
+                <CippIcons.Delete />
               </IconButton>
             )}
           </Grid>
@@ -249,6 +289,8 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
         "Custom Variable: Environment equals Production"
         {" | "}
         "GDAP Relationship Age (days) Greater Than or Equal 14"
+        {" | "}
+        "Mail Provider equals Barracuda Email Gateway Defense"
       </Alert>
 
       {/* Logic Operator Selection */}
@@ -271,7 +313,7 @@ const CippTenantGroupRuleBuilder = ({ formControl, name = "dynamicRules" }) => {
 
       {/* Add Rule Button */}
       <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 2 }}>
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={addRule}>
+        <Button variant="outlined" startIcon={<CippIcons.Add />} onClick={addRule}>
           Add Rule
         </Button>
       </Box>

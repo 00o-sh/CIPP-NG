@@ -9,7 +9,9 @@ function Invoke-ExecDomainAnalyser {
     param($Request, $TriggerMetadata)
 
     # Call the wrapper - it handles queuing internally via Start-CIPPOrchestrator
-    $Params = @{}
+    $Params = @{
+        SkipExchangeFilter = $true
+    }
     if ($Request.Body.tenantFilter) {
         $Params.TenantFilter = $Request.Body.tenantFilter.value ?? $Request.Body.tenantFilter
     }
@@ -26,16 +28,23 @@ function Invoke-ExecDomainAnalyser {
         }
     }
 
-    $OrchStatus = Start-DomainOrchestrator @Params
-    if ($OrchStatus) {
+    $LogTenant = if ($Params.TenantFilter) { $Params.TenantFilter } else { 'Global' }
+    $Run = Start-DomainOrchestrator @Params
+    $StatusCode = [HttpStatusCode]::OK
+    if ($Run.Skipped) {
+        $Message = 'A Domain Analyser run is already running, so this request was skipped'
+        Write-LogMessage -headers $Request.Headers -API 'DomainAnalyser' -tenant $LogTenant -message $Message -sev Info
+    } elseif ($Run.QueueId) {
         $Message = 'Domain Analyser started'
+        Write-LogMessage -headers $Request.Headers -API 'DomainAnalyser' -tenant $LogTenant -message $Message -sev Info
     } else {
         $Message = 'Domain Analyser error: check logs'
+        $StatusCode = [HttpStatusCode]::InternalServerError
+        Write-LogMessage -headers $Request.Headers -API 'DomainAnalyser' -tenant $LogTenant -message 'Domain Analyser could not be started' -sev Error
     }
-    $Results = [pscustomobject]@{'Results' = $Message }
 
     return ([HttpResponseContext]@{
-            StatusCode = [HttpStatusCode]::OK
-            Body       = $Results
+            StatusCode = $StatusCode
+            Body       = [pscustomobject]@{ Results = $Message; QueueId = $Run.QueueId }
         })
 }

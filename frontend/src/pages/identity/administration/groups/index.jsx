@@ -1,32 +1,63 @@
-import { Button } from '@mui/material'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
-import Link from 'next/link'
-import { TrashIcon, EyeIcon } from '@heroicons/react/24/outline'
-import {
-  Visibility,
-  GroupAdd,
-  Edit,
-  LockOpen,
-  Lock,
-  GroupSharp,
-  CloudSync,
-  RocketLaunch,
-  PersonAdd,
-  PersonRemove,
-} from '@mui/icons-material'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippDeployGroupTemplateDrawer } from '../../../../components/CippComponents/CippDeployGroupTemplateDrawer'
 import { Stack } from '@mui/system'
 import { useSettings } from '../../../../hooks/use-settings'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 import { getRowTenant } from '../../../../utils/resolve-row-templates'
+import { CippAddGroupDrawer } from '../../../../components/CippComponents/CippAddGroupDrawer'
+import { CippCompareUserGroupsDrawer } from '../../../../components/CippComponents/CippCompareUserGroupsDrawer'
+import { isMultiTenant, tenantScope } from '../../../../utils/tenant-selection'
+import { useAudienceGroups } from '../../../../hooks/use-audience-groups'
+import {
+  oneDriveShortcutDefaults,
+  oneDriveShortcutFields,
+} from '../../../../utils/onedrive-copy-fields'
 
 const Page = () => {
   const pageTitle = 'Groups'
+  // Microsoft retires memberOf in dynamic membership rules (Nov 3 2026, Mar 31 2027 with ID Governance)
+  const filterList = [
+    {
+      filterName: 'Dynamic Membership',
+      value: [{ id: 'dynamicGroupBool', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Synced from AD',
+      value: [{ id: 'onPremisesSyncEnabled', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Teams Enabled',
+      value: [{ id: 'teamsEnabled', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'No Owner',
+      value: [{ id: 'hasOwner', value: 'No' }],
+      type: 'column',
+    },
+    {
+      filterName: 'MemberOf rules (retiring)',
+      value: [{ id: 'membershipRule', value: 'memberOf', filterFn: 'contains' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Hard Deletion Protection',
+      value: [{ id: 'isHardDeleteProtectionEnabled', value: 'Yes' }],
+      type: 'column',
+    },
+  ]
   const { currentTenant } = useSettings()
+  const audienceGroups = useAudienceGroups(currentTenant)
   const tenantQuery =
-    currentTenant === 'AllTenants' ? '[Tenant]' : currentTenant
+    isMultiTenant(currentTenant) ? '[Tenant]' : currentTenant
   const nestedTenantQuery =
-    currentTenant === 'AllTenants' ? '[parent.Tenant]' : currentTenant
+    isMultiTenant(currentTenant) ? '[parent.Tenant]' : currentTenant
 
   const reportDB = useCippReportDB({
     apiUrl: '/api/ListGroups',
@@ -37,6 +68,10 @@ const Page = () => {
     defaultCached: false,
     allowAllTenantSync: true,
     cacheColumns: ['CacheTimestamp'],
+    serverPagination: true,
+    // Adds hasOwner to the live list in a single Graph $expand, so the Has Owner
+    // column works without switching to cached ReportDB data.
+    apiData: { expandOwners: true },
   })
 
   const actions = [
@@ -45,7 +80,7 @@ const Page = () => {
       link: `/identity/administration/groups/group?groupId=[id]&tenantFilter=${tenantQuery}`,
       pinned: true,
       color: 'info',
-      icon: <EyeIcon />,
+      icon: <CippIcons.EyeIcon />,
       multiPost: false,
     },
     {
@@ -54,14 +89,14 @@ const Page = () => {
       link: '/identity/administration/groups/edit?groupId=[id]&groupType=[groupType]',
       pinned: true,
       multiPost: false,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: 'success',
     },
     {
       label: 'Add Member',
       type: 'POST',
       url: '/api/EditGroup',
-      icon: <PersonAdd />,
+      icon: <CippIcons.PersonAdd />,
       customDataformatter: (row, action, formData) => {
         // Members picked in the dialog already carry {label, value: id, addedFields}
         const addMember = [...(formData.AddMember ?? [])]
@@ -84,7 +119,7 @@ const Page = () => {
         const selectedGroups = Array.isArray(row) ? row : [row]
         return selectedGroups.map((group) => ({
           AddMember: addMember,
-          tenantFilter: getRowTenant(group, currentTenant),
+          ...tenantScope(getRowTenant(group, currentTenant)),
           groupId: group.id,
           groupName: group.displayName,
           groupType: group.groupType,
@@ -135,10 +170,56 @@ const Page = () => {
       allowResubmit: true,
     },
     {
+      label: 'Remove Member',
+      type: 'POST',
+      url: '/api/ExecGroupMembers',
+      icon: <CippIcons.PersonRemove />,
+      customDataformatter: (row, action, formData) => ({
+        action: 'removeMember',
+        ...tenantScope(getRowTenant(row, currentTenant)),
+        groupId: row.id,
+        users: (formData.RemoveMember ?? []).map((member) => member.value),
+      }),
+      fields: [
+        {
+          type: 'autoComplete',
+          name: 'RemoveMember',
+          label: 'Select members to remove',
+          multiple: true,
+          creatable: false,
+          api: {
+            url: '/api/ListGroups',
+            // Plain property names here resolve against the clicked row, so the picker
+            // lists the current members of this group rather than every user in the tenant
+            data: { groupID: 'id', members: true, groupType: 'groupType' },
+            processFieldData: true,
+            dataKey: 'members',
+            labelField: (member) =>
+              member.userPrincipalName
+                ? `${member.displayName} (${member.userPrincipalName})`
+                : member.displayName,
+            valueField: 'id',
+            showRefresh: true,
+          },
+          validators: {
+            validate: (value) =>
+              (Array.isArray(value) && value.length > 0) || 'Select at least one member',
+          },
+        },
+      ],
+      confirmText: 'Select the members to remove from [displayName].',
+      // Manual member removals are rejected on dynamic and on-prem synced groups
+      condition: (row) => !row?.membershipRule && row?.onPremisesSyncEnabled !== true,
+      // The member picker is built from a single group's membership, so no bulk variant
+      hideBulk: true,
+      relatedQueryKeys: ['group-members-*'],
+      allowResubmit: true,
+    },
+    {
       label: 'Set Global Address List Visibility',
       type: 'POST',
       url: '/api/ExecGroupsHideFromGAL',
-      icon: <Visibility />,
+      icon: <CippIcons.VisibilityOff />,
       data: {
         ID: 'mail',
         GroupType: 'groupType',
@@ -160,10 +241,48 @@ const Page = () => {
       multiPost: false,
     },
     {
+      label: 'Set Group Visibility',
+      type: 'POST',
+      url: '/api/EditGroup',
+      icon: <CippIcons.Public />,
+      data: {
+        groupId: 'id',
+        groupType: 'groupType',
+        groupName: 'displayName',
+      },
+      // Pre-select when all selected rows share Public or Private (not HiddenMembership)
+      defaultvalues: (row) => {
+        const states = [
+          ...new Set((Array.isArray(row) ? row : [row]).map((r) => r?.visibility)),
+        ]
+        return states.length === 1 && (states[0] === 'Public' || states[0] === 'Private')
+          ? { visibility: states[0] }
+          : {}
+      },
+      fields: [
+        {
+          type: 'radio',
+          name: 'visibility',
+          label: 'Group Visibility',
+          options: [
+            { label: 'Public', value: 'Public' },
+            { label: 'Private', value: 'Private' },
+          ],
+          validators: { required: 'Please select a visibility option' },
+        },
+      ],
+      confirmText:
+        'Are you sure you want to set the visibility for [displayName]? This only applies to Microsoft 365 groups.',
+      condition: (row) => row?.groupType === 'Microsoft 365',
+      // Mixed selections run against the M365 subset instead of disabling the action
+      bulkFilterEligible: true,
+      multiPost: false,
+    },
+    {
       label: 'Only allow messages from people inside the organisation',
       type: 'POST',
       url: '/api/ExecGroupsDeliveryManagement',
-      icon: <Lock />,
+      icon: <CippIcons.Lock />,
       data: {
         ID: 'mail',
         GroupType: 'groupType',
@@ -176,7 +295,7 @@ const Page = () => {
     {
       label: 'Allow messages from people inside and outside the organisation',
       type: 'POST',
-      icon: <LockOpen />,
+      icon: <CippIcons.LockOpen />,
       url: '/api/ExecGroupsDeliveryManagement',
       data: {
         ID: 'mail',
@@ -191,7 +310,7 @@ const Page = () => {
       label: 'Set Source of Authority',
       type: 'POST',
       url: '/api/ExecSetCloudManaged',
-      icon: <CloudSync />,
+      icon: <CippIcons.CloudSync />,
       data: {
         ID: 'id',
         displayName: 'displayName',
@@ -244,13 +363,12 @@ const Page = () => {
       label: 'Create template based on group',
       type: 'POST',
       url: '/api/AddGroupTemplate',
-      icon: <GroupSharp />,
+      icon: <CippIcons.GroupSharp />,
       data: {
         displayName: 'displayName',
         description: 'description',
         groupType: 'calculatedGroupType',
         membershipRules: 'membershipRule',
-        allowExternal: 'allowExternal',
         username: 'mailNickname',
       },
       confirmText: 'Are you sure you want to create a template based on this group?',
@@ -260,7 +378,7 @@ const Page = () => {
       label: 'Create Team from Group',
       type: 'POST',
       url: '/api/AddGroupTeam',
-      icon: <GroupAdd />,
+      icon: <CippIcons.GroupAdd />,
       data: {
         GroupId: 'id',
       },
@@ -391,16 +509,78 @@ const Page = () => {
       condition: (row) => row?.calculatedGroupType === 'm365',
     },
     {
+      label: 'Pause dynamic membership',
+      type: 'POST',
+      url: '/api/ExecGroupMembershipProcessing',
+      icon: <CippIcons.Pause />,
+      data: {
+        ID: 'id',
+        displayName: 'displayName',
+        membershipRuleProcessingState: '!Paused',
+      },
+      confirmText:
+        'Pause the membership rule of [displayName]? Members stay as they are until the rule is turned back on.',
+      condition: (row) =>
+        row?.groupTypes?.includes('DynamicMembership') &&
+        row?.membershipRuleProcessingState !== 'Paused',
+      multiPost: false,
+    },
+    {
+      label: 'Resume dynamic membership',
+      type: 'POST',
+      url: '/api/ExecGroupMembershipProcessing',
+      icon: <CippIcons.PlayArrow />,
+      data: {
+        ID: 'id',
+        displayName: 'displayName',
+        membershipRuleProcessingState: '!On',
+      },
+      confirmText: 'Turn the membership rule of [displayName] back on? Members are re-evaluated.',
+      condition: (row) =>
+        row?.groupTypes?.includes('DynamicMembership') &&
+        row?.membershipRuleProcessingState === 'Paused',
+      multiPost: false,
+    },
+    {
+      label: 'Enable Hard Deletion Protection (Preview)',
+      type: 'POST',
+      url: '/api/ExecHardDeleteProtection',
+      icon: <CippIcons.Shield />,
+      data: {
+        ID: 'id',
+        Type: '!groups',
+        displayName: 'displayName',
+      },
+      confirmText:
+        'Enable hard deletion protection for [displayName]? Once soft deleted, the group cannot be permanently deleted for seven days. This protection cannot be removed after it is enabled.',
+      multiPost: false,
+      condition: (row) =>
+        row?.onPremisesSyncEnabled !== true && row?.isHardDeleteProtectionEnabled !== true,
+    },
+    {
+      label: 'Add OneDrive Shortcut to Members',
+      type: 'POST',
+      icon: <CippIcons.Shortcut />,
+      url: '/api/ExecOneDriveShortCut',
+      data: { groupId: 'id' },
+      defaultvalues: oneDriveShortcutDefaults,
+      fields: oneDriveShortcutFields,
+      confirmText:
+        'Create a OneDrive shortcut for every user in [displayName], including members of nested groups. Users added to the group later do not get it.',
+      multiPost: true,
+      allowResubmit: true,
+    },
+    {
       label: 'Delete Group',
       type: 'POST',
       url: '/api/ExecGroupsDelete',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       data: {
         ID: 'id',
         GroupType: 'groupType',
         DisplayName: 'displayName',
       },
-      confirmText: 'Are you sure you want to delete this group.',
+      confirmText: 'Are you sure you want to delete [displayName]?',
       multiPost: false,
     },
   ]
@@ -419,6 +599,7 @@ const Page = () => {
       'onPremisesSamAccountName',
       'membershipRule',
       'onPremisesSyncEnabled',
+      'isHardDeleteProtectionEnabled',
     ],
     actions: actions,
   }
@@ -430,25 +611,23 @@ const Page = () => {
           <Stack direction="row" spacing={1} sx={{
             alignItems: "center"
           }}>
-            <Button component={Link} href="groups/add" startIcon={<GroupAdd />}>
-              Add Group
-            </Button>
-            <Button
-              component={Link}
-              href="/identity/administration/group-templates/deploy"
-              startIcon={<RocketLaunch />}
-            >
-              Deploy Group Template
-            </Button>
+            <CippAddGroupDrawer />
+            <CippDeployGroupTemplateDrawer requiredPermissions={['Identity.Group.ReadWrite']} />
+            <CippCompareUserGroupsDrawer />
           </Stack>
         }
         dataSourceControls={reportDB.controls}
         apiUrl={reportDB.resolvedApiUrl}
-        apiData={reportDB.useReportDB ? undefined : {}}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
+        // Paged cache reads arrive in table walk order, not sorted like the unpaged report.
+        defaultSorting={[{ id: 'displayName', desc: false }]}
         queryKey={
           reportDB.useReportDB ? reportDB.resolvedQueryKey : `groups-${currentTenant}`
         }
         actions={actions}
+        dataTransform={audienceGroups.markGroups}
+        filters={filterList}
         offCanvas={offCanvas}
         rowOpen={{
           link: `/identity/administration/groups/group?groupId=[id]&tenantFilter=${tenantQuery}`,
@@ -458,6 +637,7 @@ const Page = () => {
           ...reportDB.cacheColumns,
           ...(reportDB.isAllTenants && reportDB.useReportDB ? ['Tenant'] : []),
           'displayName',
+          'audience',
           'description',
           'mail',
           'mailEnabled',
@@ -471,6 +651,7 @@ const Page = () => {
           'onPremisesSyncEnabled',
           'members',
           'owners',
+          'hasOwner',
         ]}
         subTables={[
           {
@@ -493,7 +674,7 @@ const Page = () => {
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${nestedTenantQuery}`,
                   pinned: true,
                   color: 'info',
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   condition: (row) =>
                     !row?.['@odata.type'] || row['@odata.type'] === '#microsoft.graph.user',
                 },
@@ -502,14 +683,14 @@ const Page = () => {
                   link: `/identity/administration/groups/group?groupId=[id]&tenantFilter=${nestedTenantQuery}`,
                   pinned: true,
                   color: 'info',
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   condition: (row) => row?.['@odata.type'] === '#microsoft.graph.group',
                 },
                 {
                   label: 'Remove Member',
                   type: 'POST',
                   url: '/api/ExecGroupMembers',
-                  icon: <PersonRemove />,
+                  icon: <CippIcons.PersonRemove />,
                   data: { action: '!removeMember', groupId: 'parent.id', users: 'id' },
                   confirmText: 'Remove [displayName] from [parent.displayName]?',
                   condition: (row) =>
@@ -518,7 +699,7 @@ const Page = () => {
               ],
               cardButton: {
                 label: 'Add Members',
-                icon: <GroupAdd />,
+                icon: <CippIcons.GroupAdd />,
                 url: '/api/ExecGroupMembers',
                 allowResubmit: true,
                 relatedQueryKeys: 'group-members-[id]',
@@ -565,7 +746,7 @@ const Page = () => {
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${nestedTenantQuery}`,
                   pinned: true,
                   color: 'info',
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   condition: (row) =>
                     !row?.['@odata.type'] || row['@odata.type'] === '#microsoft.graph.user',
                 },
@@ -573,14 +754,14 @@ const Page = () => {
                   label: 'Remove Owner',
                   type: 'POST',
                   url: '/api/ExecGroupMembers',
-                  icon: <PersonRemove />,
+                  icon: <CippIcons.PersonRemove />,
                   data: { action: '!removeOwner', groupId: 'parent.id', users: 'id' },
                   confirmText: 'Remove [displayName] as owner of [parent.displayName]?',
                 },
               ],
               cardButton: {
                 label: 'Add Owners',
-                icon: <GroupAdd />,
+                icon: <CippIcons.GroupAdd />,
                 url: '/api/ExecGroupMembers',
                 allowResubmit: true,
                 relatedQueryKeys: 'group-owners-[id]',
@@ -621,6 +802,10 @@ const Page = () => {
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
 
 export default Page

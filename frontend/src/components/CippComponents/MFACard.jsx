@@ -1,9 +1,9 @@
 import { Box, Card, CardHeader, CardContent, Typography, Skeleton } from "@mui/material";
-import { Person as UserIcon } from "@mui/icons-material";
+import { CippIcons } from "../../utils/icon-registry";
 import { CippSankey } from "./CippSankey";
 import { useRouter } from "next/router";
 
-export const MFACard = ({ data, isLoading }) => {
+export const MFACard = ({ data, isLoading, secureScore }) => {
   const router = useRouter();
   // Process data inside component
   const processData = () => {
@@ -16,90 +16,71 @@ export const MFACard = ({ data, isLoading }) => {
       return null;
     }
 
-    let registeredUsers = 0;
-    let notRegisteredUsers = 0;
-    let registeredCA = 0;
-    let registeredSD = 0;
-    let registeredPerUser = 0;
-    let registeredNone = 0;
-    let notRegisteredCA = 0;
-    let notRegisteredSD = 0;
-    let notRegisteredPerUser = 0;
-    let notRegisteredNone = 0;
+    const counts = {};
+    const add = (source, target) => {
+      const key = `${source}|${target}`;
+      counts[key] = (counts[key] || 0) + 1;
+    };
 
     enabledUsers.forEach((user) => {
-      const hasRegistered = user.MFARegistration === true;
       const coveredByCA = user.CoveredByCA?.startsWith("Enforced") || false;
       const coveredBySD = user.CoveredBySD === true;
       const perUserEnabled = user.PerUser === "enforced" || user.PerUser === "enabled";
+      // CoveredByCA carries an error text when the policies could not be read, and CoveredBySD is
+      // null when security defaults could not be read. Neither means MFA is not enforced.
+      const enforcementUnknown =
+        (!coveredByCA && !user.CoveredByCA?.startsWith("Not Enforced")) || user.CoveredBySD == null;
 
-      if (hasRegistered || perUserEnabled) {
-        registeredUsers++;
-        if (perUserEnabled) {
-          registeredPerUser++;
-        } else if (coveredByCA) {
-          registeredCA++;
-        } else if (coveredBySD) {
-          registeredSD++;
-        } else {
-          registeredNone++;
-        }
-      } else {
-        notRegisteredUsers++;
-        if (coveredByCA) {
-          notRegisteredCA++;
-        } else if (coveredBySD) {
-          notRegisteredSD++;
-        } else {
-          notRegisteredNone++;
-        }
-      }
+      // Per-user MFA enforces registration, it is not one. Without Entra ID P1 the registration
+      // report is not available, so registration is unknown.
+      const registration =
+        user.MFARegistration === true
+          ? "MFA registered"
+          : user.MFARegistration == null
+          ? "Not reported"
+          : "Not registered";
+      const enforcement = perUserEnabled
+        ? "Per-user MFA"
+        : coveredByCA
+        ? "CA policy"
+        : coveredBySD
+        ? "Security defaults"
+        : enforcementUnknown
+        ? "Unknown"
+        : "No enforcement";
+      add("Enabled users", registration);
+      add(registration, enforcement);
     });
 
-    const registeredPercentage = ((registeredUsers / enabledUsers.length) * 100).toFixed(1);
-    const protectedPercentage = (
-      ((registeredCA + registeredSD + registeredPerUser) / enabledUsers.length) *
-      100
-    ).toFixed(1);
+    const links = Object.entries(counts).map(([key, value]) => {
+      const [source, target] = key.split("|");
+      return { source, target, value };
+    });
 
-    const links = [
-      { source: "Enabled users", target: "MFA registered", value: registeredUsers },
-      { source: "Enabled users", target: "Not registered", value: notRegisteredUsers },
-    ];
-
-    if (registeredCA > 0)
-      links.push({ source: "MFA registered", target: "CA policy", value: registeredCA });
-    if (registeredSD > 0)
-      links.push({ source: "MFA registered", target: "Security defaults", value: registeredSD });
-    if (registeredPerUser > 0)
-      links.push({ source: "MFA registered", target: "Per-user MFA", value: registeredPerUser });
-    if (registeredNone > 0)
-      links.push({ source: "MFA registered", target: "No enforcement", value: registeredNone });
-
-    if (notRegisteredCA > 0)
-      links.push({ source: "Not registered", target: "CA policy", value: notRegisteredCA });
-    if (notRegisteredSD > 0)
-      links.push({
-        source: "Not registered",
-        target: "Security defaults",
-        value: notRegisteredSD,
-      });
-    if (notRegisteredPerUser > 0)
-      links.push({ source: "Not registered", target: "Per-user MFA", value: notRegisteredPerUser });
-    if (notRegisteredNone > 0)
-      links.push({ source: "Not registered", target: "No enforcement", value: notRegisteredNone });
-
-    const description = `${registeredPercentage}% of enabled users have registered MFA methods. ${protectedPercentage}% are protected by policies requiring MFA.`;
+    const percent = (value) => (((value || 0) / enabledUsers.length) * 100).toFixed(1);
+    const notReported = counts["Enabled users|Not reported"] || 0;
+    const description =
+      notReported === enabledUsers.length
+        ? secureScore?.usersTotal
+          ? `${secureScore.usersRegistered ?? 0} of ${secureScore.usersTotal} users registered for MFA (Secure Score).`
+          : "MFA registration needs Microsoft Entra ID P1."
+        : `${percent(counts["Enabled users|MFA registered"])}% of enabled users have registered MFA methods. ${percent(
+            (counts["MFA registered|CA policy"] || 0) +
+              (counts["MFA registered|Security defaults"] || 0) +
+              (counts["MFA registered|Per-user MFA"] || 0)
+          )}% are protected by policies requiring MFA.`;
 
     return {
       nodes: [
         { id: "Enabled users", nodeColor: "hsl(28, 100%, 53%)" },
         { id: "MFA registered", nodeColor: "hsl(99, 70%, 50%)" },
         { id: "Not registered", nodeColor: "hsl(39, 100%, 50%)" },
+        { id: "Not reported", nodeColor: "hsl(0, 0%, 60%)" },
         { id: "CA policy", nodeColor: "hsl(99, 70%, 50%)" },
         { id: "Security defaults", nodeColor: "hsl(140, 70%, 50%)" },
         { id: "Per-user MFA", nodeColor: "hsl(200, 70%, 50%)" },
         { id: "No enforcement", nodeColor: "hsl(0, 100%, 50%)" },
+        { id: "Unknown", nodeColor: "hsl(0, 0%, 60%)" },
       ],
       links,
       description,
@@ -169,7 +150,10 @@ export const MFACard = ({ data, isLoading }) => {
     } else if (link.source.id === "MFA registered" && link.target.id === "Per-user MFA") {
       filters = [{ id: "AccountEnabled", value: "Yes" }];
       // Note: Per-user MFA can be "enabled" or "enforced"
-    } else if (link.source.id === "MFA registered" && link.target.id === "No enforcement") {
+    } else if (
+      link.source.id === "MFA registered" &&
+      (link.target.id === "No enforcement" || link.target.id === "Unknown")
+    ) {
       filters = [
         { id: "AccountEnabled", value: "Yes" },
         { id: "MFARegistration", value: "Yes" },
@@ -190,7 +174,10 @@ export const MFACard = ({ data, isLoading }) => {
         { id: "AccountEnabled", value: "Yes" },
         { id: "MFARegistration", value: "No" },
       ];
-    } else if (link.source.id === "Not registered" && link.target.id === "No enforcement") {
+    } else if (
+      link.source.id === "Not registered" &&
+      (link.target.id === "No enforcement" || link.target.id === "Unknown")
+    ) {
       filters = [
         { id: "AccountEnabled", value: "Yes" },
         { id: "MFARegistration", value: "No" },
@@ -221,7 +208,7 @@ export const MFACard = ({ data, isLoading }) => {
               "&:hover": { textDecoration: "underline" },
             }}
           >
-            <UserIcon sx={{ fontSize: 24 }} />
+            <CippIcons.Person sx={{ fontSize: 24 }} />
             <Typography variant="h6">User authentication</Typography>
           </Box>
         }

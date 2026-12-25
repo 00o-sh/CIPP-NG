@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { useForm, useWatch } from 'react-hook-form'
 import {
   CardContent,
@@ -6,6 +7,7 @@ import {
   SvgIcon,
   Alert,
   Chip,
+  IconButton,
   Stack,
   Table,
   TableBody,
@@ -14,65 +16,223 @@ import {
   TableRow,
   Typography,
 } from '@mui/material'
-import {
-  PlusIcon,
-  TrashIcon,
-  PencilIcon,
-  GlobeAltIcon,
-  DocumentDuplicateIcon,
-  ArrowUturnLeftIcon,
-} from '@heroicons/react/24/outline'
 import { CippDataTable } from '../CippTable/CippDataTable'
 import { CippApiResults } from './CippApiResults'
 import { CippApiDialog } from './CippApiDialog'
 import { CippOffCanvas } from './CippOffCanvas'
+import CippFormComponent from './CippFormComponent'
 import { ApiGetCall, ApiPostCall } from '../../api/ApiCall'
 
 // One definition of the type selector, shared by every dialog that edits a variable so the three
 // stay in step.
-const VARIABLE_TYPE_FIELD = {
+export const VARIABLE_TYPE_FIELD = {
   type: 'autoComplete',
   name: 'VariableType',
   label: 'Type',
-  helperText:
-    'Integer, boolean and JSON variables are written into templates as raw JSON values, so a numeric setting receives 300 rather than "300". String is the original behaviour and stays the default.',
   multiple: false,
   creatable: false,
   defaultValue: { label: 'String', value: 'string' },
   options: [
     { label: 'String', value: 'string' },
-    { label: 'Integer', value: 'integer' },
+    { label: 'Number', value: 'integer' },
     { label: 'Boolean', value: 'boolean' },
     { label: 'JSON', value: 'json' },
+    { label: 'List', value: 'list' },
+    { label: 'Collection (repeats the entry it is in)', value: 'collection' },
   ],
+}
+
+const typeValue = (type) =>
+  type && typeof type === 'object' ? type.value : type
+
+// A list is typed one value per line; every other type keeps the single-line box.
+export const CippVariableValueField = ({ formControl, ...props }) => {
+  // The edit dialog seeds the type before this subscribes, so useWatch alone misses it.
+  const watched = useWatch({
+    control: formControl.control,
+    name: 'VariableType',
+  })
+  const type = typeValue(watched ?? formControl.getValues('VariableType'))
+  const isList = type === 'list' || type === 'collection'
+
+  useEffect(() => {
+    if (!isList) return
+    const value = formControl.getValues('Value')
+    // A saved list is stored as a JSON array; edit it as lines.
+    if (typeof value === 'string' && value.trim().startsWith('[')) {
+      try {
+        const items = JSON.parse(value)
+        if (
+          Array.isArray(items) &&
+          items.every((item) => typeof item === 'string')
+        ) {
+          formControl.setValue('Value', items.join('\n'))
+        }
+      } catch {
+        // Left as typed; the server rejects a list that is not an array.
+      }
+    }
+  }, [isList, formControl])
+
+  return (
+    <CippFormComponent
+      formControl={formControl}
+      {...props}
+      type="textField"
+      name="Value"
+      {...(isList && {
+        multiline: true,
+        minRows: 3,
+        placeholder: '203.0.113.0/24\n198.51.100.10/32\n192.0.2.0/28',
+      })}
+    />
+  )
+}
+
+// type stays 'textField' alongside the component: CippApiDialog only pre-fills edits for that type.
+export const VALUE_FIELD = {
+  type: 'textField',
+  component: CippVariableValueField,
+  name: 'Value',
+  label: 'Value',
+  placeholder: 'Enter the value for the custom variable.',
+  required: true,
+}
+
+// Tenant group and tenant lists only: a global list has nothing to inherit.
+export const JOIN_INHERITED_FIELD = {
+  type: 'switch',
+  name: 'JoinInherited',
+  label: 'Add to the inherited list instead of replacing it',
+  condition: {
+    field: 'VariableType.value',
+    compareType: 'isOneOf',
+    compareValue: ['list', 'collection'],
+  },
+}
+
+const previewCellSx = { fontFamily: 'monospace', wordBreak: 'break-all' }
+
+// The unsaved variable resolved by the server exactly as a deployment would, in each place it can sit.
+export const CippVariablePreview = ({ formControl, previewUrl, tenantId }) => {
+  const [name, value, variableType, joinInherited] = useWatch({
+    control: formControl.control,
+    name: ['RowKey', 'Value', 'VariableType', 'JoinInherited'],
+  })
+  const preview = ApiPostCall({})
+  const { mutate } = preview
+  const hasValue = String(value ?? '').trim() !== ''
+
+  useEffect(() => {
+    if (!hasValue) return
+    const timer = setTimeout(
+      () =>
+        mutate({
+          url: previewUrl,
+          data: {
+            Action: 'PreviewValue',
+            tenantId,
+            RowKey: typeValue(name),
+            Value: value,
+            VariableType: typeValue(variableType),
+            JoinInherited: joinInherited === true,
+          },
+        }),
+      400
+    )
+    return () => clearTimeout(timer)
+  }, [
+    hasValue,
+    name,
+    value,
+    variableType,
+    joinInherited,
+    previewUrl,
+    tenantId,
+    mutate,
+  ])
+
+  if (!hasValue) return null
+  const error = preview.error?.response?.data?.Results
+  const rows = preview.data?.data?.Results
+
+  return (
+    <Stack spacing={1}>
+      <Typography variant="subtitle2">Preview</Typography>
+      {error ? (
+        <Alert severity="warning">{String(error)}</Alert>
+      ) : (
+        Array.isArray(rows) && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Used as</TableCell>
+                <TableCell>In the template</TableCell>
+                <TableCell>Becomes</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.Usage}>
+                  <TableCell>{row.Usage}</TableCell>
+                  <TableCell sx={previewCellSx}>{row.Template}</TableCell>
+                  <TableCell sx={previewCellSx}>{row.Result}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )
+      )}
+      {tenantId === 'AllTenants' || String(tenantId).startsWith('group:') ? (
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          Tenant variables such as %tenantid% are filled in for each tenant when
+          deployed.
+        </Typography>
+      ) : null}
+    </Stack>
+  )
 }
 
 // Every place a variable name is defined, so an operator adding it somewhere new can see what the
 // other tenants already use - and spot a name that has drifted into two different types.
-const CippVariableUsage = ({ usage }) => {
-  // PowerShell serializes a single-element array as a bare object, so normalize before iterating.
-  const asArray = (value) =>
-    Array.isArray(value) ? value : value ? [value] : []
+// PowerShell serializes a single-element array as a bare object, so normalize before iterating.
+const asArray = (value) => (Array.isArray(value) ? value : value ? [value] : [])
 
+const CippVariableUsage = ({ usage, onDeleteRemoved }) => {
   if (!usage) {
     return (
-      <Typography variant="body2" sx={{
-        color: "text.secondary"
-      }}>This variable is not defined anywhere else yet.
-              </Typography>
-    );
+      <Typography
+        variant="body2"
+        sx={{
+          color: 'text.secondary',
+        }}
+      >
+        This variable is not defined anywhere else yet.
+      </Typography>
+    )
   }
 
   return (
     <Stack spacing={2}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{
-        flexWrap: "wrap"
-      }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{
+          flexWrap: 'wrap',
+        }}
+      >
         <Chip size="small" label={`Type: ${usage.SuggestedType}`} />
         <Chip
           size="small"
           label={`${usage.TenantCount} tenant${usage.TenantCount === 1 ? '' : 's'}`}
         />
+        {usage.GroupCount > 0 && (
+          <Chip
+            size="small"
+            label={`${usage.GroupCount} tenant group${usage.GroupCount === 1 ? '' : 's'}`}
+          />
+        )}
         {usage.HasGlobal && (
           <Chip size="small" color="info" label="Defined globally" />
         )}
@@ -92,29 +252,64 @@ const CippVariableUsage = ({ usage }) => {
             <TableCell>Scope</TableCell>
             <TableCell>Value</TableCell>
             <TableCell>Type</TableCell>
+            <TableCell />
           </TableRow>
         </TableHead>
         <TableBody>
           {asArray(usage.Definitions).map((definition) => (
             <TableRow key={`${definition.TenantId}-${definition.Scope}`}>
-              <TableCell>{definition.TenantName}</TableCell>
+              <TableCell>
+                {definition.TenantName}
+                {definition.Removed && (
+                  <Chip size="small" label="Removed tenant" sx={{ ml: 1 }} />
+                )}
+              </TableCell>
               <TableCell sx={{ wordBreak: 'break-all' }}>
                 {definition.Value}
               </TableCell>
               <TableCell>{definition.VariableType}</TableCell>
+              <TableCell padding="checkbox">
+                {definition.Removed && (
+                  <IconButton
+                    size="small"
+                    aria-label="Delete"
+                    onClick={() => onDeleteRemoved(definition)}
+                  >
+                    <CippIcons.Delete fontSize="small" />
+                  </IconButton>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
     </Stack>
-  );
+  )
 }
 
 const CippCustomVariables = ({ id }) => {
   const [openAddDialog, setOpenAddDialog] = useState(false)
+  const [openPreviewDialog, setOpenPreviewDialog] = useState(false)
+  const previewFormHook = useForm()
   const [usageVariable, setUsageVariable] = useState(null)
+  const [removedDefinition, setRemovedDefinition] = useState(null)
 
-  const isTenantView = id !== 'AllTenants'
+  const isGroupView = String(id).startsWith('group:')
+  const isTenantView = id !== 'AllTenants' && !isGroupView
+  const joinField = id === 'AllTenants' ? [] : [JOIN_INHERITED_FIELD]
+  // The tenant view also lists inherited rows, which are edited where they are defined.
+  const isOwnRow = (row) =>
+    !isTenantView || row.Scope === 'Tenant' || row.Scope === 'Overridden'
+  // Group variables belong to the group, so they go through the endpoint gated by the tenant group permission.
+  const variablesApi = isGroupView
+    ? '/api/ExecCippGroupReplacemap'
+    : '/api/ExecCippReplacemap'
+  const previewField = {
+    name: 'VariablePreview',
+    component: CippVariablePreview,
+    previewUrl: variablesApi,
+    tenantId: id,
+  }
 
   // Every definition of every variable name, across all tenants. A variable name is the thing an
   // operator manages - the same %wallpaperpath% deployed in many places - but it is stored one row
@@ -137,7 +332,7 @@ const CippCustomVariables = ({ id }) => {
   // distinct from the table's so the two cannot collide, and still matches the CustomVariables*
   // wildcard used for invalidation.
   const ownNamesQuery = ApiGetCall({
-    url: `/api/ExecCippReplacemap?Action=List&tenantId=${id}`,
+    url: `${variablesApi}?Action=List&tenantId=${id}`,
     queryKey: `CustomVariables-Names-${id}`,
   })
 
@@ -182,6 +377,12 @@ const CippCustomVariables = ({ id }) => {
   const alreadyDefinedHere = Boolean(
     enteredName && ownVariableNames.has(String(enteredName).toLowerCase())
   )
+  const otherGroups = isGroupView
+    ? asArray(existingUsage?.Definitions).filter(
+        (definition) =>
+          definition.Scope === 'Group' && definition.TenantId !== id
+      )
+    : []
 
   useEffect(() => {
     // The name picker hands back {label, value}. RowKey has always been a plain string on the wire,
@@ -274,7 +475,9 @@ const CippCustomVariables = ({ id }) => {
     if (ownVariableNames.has(String(value).toLowerCase())) {
       return isTenantView
         ? 'This tenant already has a variable with this name. Edit that one instead, or pick another name.'
-        : 'A global variable with this name already exists. Edit that one instead, or pick another name.'
+        : isGroupView
+          ? 'This group already has a variable with this name. Edit that one instead, or pick another name.'
+          : 'A global variable with this name already exists. Edit that one instead, or pick another name.'
     }
     return true
   }
@@ -284,13 +487,13 @@ const CippCustomVariables = ({ id }) => {
       label: 'Edit',
       icon: (
         <SvgIcon>
-          <PencilIcon />
+          <CippIcons.PencilIcon />
         </SvgIcon>
       ),
       confirmText: "Update the custom variable '[RowKey]'?",
       hideBulk: true,
       setDefaultValues: true,
-      condition: (row) => row.Scope !== 'Global' || id === 'AllTenants',
+      condition: isOwnRow,
       fields: [
         {
           type: 'textField',
@@ -301,14 +504,10 @@ const CippCustomVariables = ({ id }) => {
           disableVariables: true,
           validators: { validate: validateVariableName },
         },
-        {
-          type: 'textField',
-          name: 'Value',
-          label: 'Value',
-          placeholder: 'Enter the value for the custom variable.',
-          required: true,
-        },
+        VALUE_FIELD,
         VARIABLE_TYPE_FIELD,
+        ...joinField,
+        previewField,
         {
           type: 'textField',
           name: 'Description',
@@ -319,7 +518,7 @@ const CippCustomVariables = ({ id }) => {
         },
       ],
       type: 'POST',
-      url: '/api/ExecCippReplacemap',
+      url: variablesApi,
       data: {
         Action: '!AddEdit',
         tenantId: id,
@@ -330,14 +529,15 @@ const CippCustomVariables = ({ id }) => {
       label: 'Override for this tenant',
       icon: (
         <SvgIcon>
-          <DocumentDuplicateIcon />
+          <CippIcons.DocumentDuplicateIcon />
         </SvgIcon>
       ),
       hideBulk: true,
       setDefaultValues: true,
-      // The row being acted on is the global variable itself, so the name never has to be typed and
+      // The row being acted on is the inherited variable itself, so the name never has to be typed and
       // the type is inherited rather than guessed.
-      condition: (row) => isTenantView && row.Scope === 'Global',
+      condition: (row) =>
+        isTenantView && ['Global', 'Group', 'Conflict'].includes(row.Scope),
       confirmText: "Give '[RowKey]' a value that applies only to this tenant?",
       fields: [
         {
@@ -348,13 +548,13 @@ const CippCustomVariables = ({ id }) => {
           disableVariables: true,
         },
         {
-          type: 'textField',
-          name: 'Value',
+          ...VALUE_FIELD,
           label: 'Value for this tenant',
           placeholder: 'Enter the value that should apply to this tenant.',
-          required: true,
         },
         VARIABLE_TYPE_FIELD,
+        ...joinField,
+        previewField,
         {
           type: 'textField',
           name: 'Description',
@@ -372,18 +572,18 @@ const CippCustomVariables = ({ id }) => {
       relatedQueryKeys: allRelatedKeys,
     },
     {
-      label: 'Revert to global',
+      label: 'Revert to inherited value',
       icon: (
         <SvgIcon>
-          <ArrowUturnLeftIcon />
+          <CippIcons.ArrowUturnLeftIcon />
         </SvgIcon>
       ),
       hideBulk: true,
-      // Named for the outcome. It is the same delete call, but on a row that shadows a global one
-      // the result is that the global value applies again rather than the variable disappearing.
+      // Named for the outcome. It is the same delete call, but on a row that shadows an inherited one
+      // the result is that the group or global value applies again rather than the variable disappearing.
       condition: (row) => row.Scope === 'Overridden',
       confirmText:
-        "Remove this tenant's own value for '[RowKey]'? The global value will apply again.",
+        "Remove this tenant's own value for '[RowKey]'? The tenant group or global value will apply again.",
       type: 'POST',
       url: '/api/ExecCippReplacemap',
       data: {
@@ -398,7 +598,7 @@ const CippCustomVariables = ({ id }) => {
       label: 'View usage',
       icon: (
         <SvgIcon>
-          <GlobeAltIcon />
+          <CippIcons.GlobeAltIcon />
         </SvgIcon>
       ),
       noConfirm: true,
@@ -407,14 +607,12 @@ const CippCustomVariables = ({ id }) => {
     },
     {
       label: 'Delete',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       confirmText: 'Are you sure you want to delete [RowKey]?',
-      // An overridden row gets 'Revert to global' instead, which says what actually happens.
-      condition: (row) =>
-        (row.Scope !== 'Global' || id === 'AllTenants') &&
-        row.Scope !== 'Overridden',
+      // An overridden row gets 'Revert to inherited value' instead, which says what actually happens.
+      condition: (row) => isOwnRow(row) && row.Scope !== 'Overridden',
       type: 'POST',
-      url: '/api/ExecCippReplacemap',
+      url: variablesApi,
       data: {
         Action: 'Delete',
         RowKey: 'RowKey',
@@ -433,38 +631,73 @@ const CippCustomVariables = ({ id }) => {
     <CardContent>
       <Alert severity="info" sx={{ mb: 2 }}>
         {id === 'AllTenants'
-          ? "Global variables are key-value pairs that can be used to store additional information for All Tenants. These are applied to templates in standards using the format %variablename%. If a tenant has a custom variable with the same name, the tenant's variable will take precedence."
-          : 'Custom variables are key-value pairs that can be used to store additional information about a tenant. These are applied to templates in standards using the format %variablename%.'}
+          ? 'Global variables are key-value pairs that can be used to store additional information for All Tenants. These are applied to templates in standards using the format %variablename%. A tenant group or tenant variable with the same name takes precedence.'
+          : isGroupView
+            ? 'Group variables apply to every tenant in this group, using the format %variablename%. They take precedence over global variables, and a variable set on a tenant takes precedence over them. If a tenant is in more than one group that sets the same variable to different values, the global value is used for that tenant and a warning is logged.'
+            : 'Custom variables are key-value pairs that can be used to store additional information about a tenant. These are applied to templates in standards using the format %variablename%. A value set here takes precedence over tenant group and global values.'}
       </Alert>
       <CippDataTable
         queryKey={`CustomVariables-${id}`}
-        title={id === 'AllTenants' ? 'Global Variables' : 'Custom Variables'}
+        title={
+          id === 'AllTenants'
+            ? 'Global Variables'
+            : isGroupView
+              ? 'Group Variables'
+              : 'Custom Variables'
+        }
         actions={actions}
         api={{
           url: isTenantView
             ? `/api/ExecCippReplacemap?Action=List&tenantId=${id}&includeGlobal=true`
-            : `/api/ExecCippReplacemap?Action=List&tenantId=${id}`,
+            : `${variablesApi}?Action=List&tenantId=${id}`,
           dataKey: 'Results',
         }}
         simpleColumns={
           isTenantView
-            ? ['RowKey', 'Value', 'Scope', 'VariableType', 'Description']
-            : ['RowKey', 'Value', 'VariableType', 'Description']
+            ? [
+                'RowKey',
+                'Value',
+                'Scope',
+                'Groups',
+                'VariableType',
+                'JoinInherited',
+                'Description',
+              ]
+            : isGroupView
+              ? [
+                  'RowKey',
+                  'Value',
+                  'VariableType',
+                  'JoinInherited',
+                  'Description',
+                ]
+              : ['RowKey', 'Value', 'VariableType', 'Description']
         }
         cardButton={
-          <Button
-            variant="contained"
-            color="primary"
-            size="small"
-            onClick={handleAddVariable}
-            startIcon={
-              <SvgIcon fontSize="small">
-                <PlusIcon />
-              </SvgIcon>
-            }
-          >
-            Add Variable
-          </Button>
+          <Stack direction="row" spacing={1}>
+            {isTenantView && (
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => setOpenPreviewDialog(true)}
+              >
+                Test Variables
+              </Button>
+            )}
+            <Button
+              variant="contained"
+              color="primary"
+              size="small"
+              onClick={handleAddVariable}
+              startIcon={
+                <SvgIcon fontSize="small">
+                  <CippIcons.PlusIcon />
+                </SvgIcon>
+              }
+            >
+              Add Variable
+            </Button>
+          </Stack>
         }
       />
 
@@ -476,10 +709,61 @@ const CippCustomVariables = ({ id }) => {
       >
         <CippVariableUsage
           usage={usageByName.get(String(usageVariable ?? '').toLowerCase())}
+          onDeleteRemoved={(definition) =>
+            setRemovedDefinition({ ...definition, RowKey: usageVariable })
+          }
         />
       </CippOffCanvas>
+      <CippApiDialog
+        createDialog={{
+          open: Boolean(removedDefinition),
+          handleClose: () => setRemovedDefinition(null),
+        }}
+        title="Delete Variable"
+        row={removedDefinition ?? {}}
+        fields={[]}
+        api={{
+          type: 'POST',
+          url: '/api/ExecCippReplacemap',
+          data: { Action: 'Delete', tenantId: 'TenantId', RowKey: 'RowKey' },
+          confirmText:
+            'Delete %[RowKey]% from [TenantName]? This tenant has been removed from CIPP, so the value is no longer used.',
+          relatedQueryKeys: allRelatedKeys,
+        }}
+      />
 
       <CippApiResults apiObject={updateCustomVariablesApi} />
+      {isTenantView && (
+        <CippApiDialog
+          createDialog={{
+            open: openPreviewDialog,
+            handleClose: () => setOpenPreviewDialog(false),
+          }}
+          title="Test Variables"
+          formHook={previewFormHook}
+          allowResubmit={true}
+          fields={[
+            {
+              type: 'textField',
+              name: 'Text',
+              label: 'Text',
+              placeholder: 'mail+%initialdomainprefix%@example.com',
+              helperText:
+                'JSON is escaped the way templates are. Unknown variables are left as typed.',
+              multiline: true,
+              minRows: 3,
+              required: true,
+            },
+          ]}
+          api={{
+            type: 'POST',
+            url: '/api/ExecCippReplacemap',
+            data: { Action: 'Preview', tenantId: id },
+            confirmText:
+              'Enter text containing %variables% to see how it resolves for this tenant.',
+          }}
+        />
+      )}
       <CippApiDialog
         createDialog={{
           open: openAddDialog,
@@ -515,20 +799,34 @@ const CippCustomVariables = ({ id }) => {
                   severity: 'info',
                   label: `${existingUsage.Variable} already exists in ${existingUsage.TenantCount} tenant${
                     existingUsage.TenantCount === 1 ? '' : 's'
+                  }${
+                    existingUsage.GroupCount
+                      ? `, ${existingUsage.GroupCount} tenant group${existingUsage.GroupCount === 1 ? '' : 's'}`
+                      : ''
                   }${existingUsage.HasGlobal ? ' and globally' : ''}. The type has been set to ${
                     existingUsage.SuggestedType
                   } to match.`,
                 },
               ]
             : []),
-          {
-            type: 'textField',
-            name: 'Value',
-            label: 'Value',
-            placeholder: 'Enter the value for the custom variable.',
-            required: true,
-          },
+          ...(otherGroups.length > 0
+            ? [
+                {
+                  type: 'alert',
+                  name: 'otherGroupsNotice',
+                  severity: 'warning',
+                  label: `Also set by ${otherGroups
+                    .map((definition) => definition.TenantName)
+                    .join(
+                      ', '
+                    )}. A tenant in more than one of these groups gets the global value if the values differ, so check these groups do not overlap.`,
+                },
+              ]
+            : []),
+          VALUE_FIELD,
           VARIABLE_TYPE_FIELD,
+          ...joinField,
+          previewField,
           {
             type: 'textField',
             name: 'Description',
@@ -540,7 +838,7 @@ const CippCustomVariables = ({ id }) => {
         ]}
         api={{
           type: 'POST',
-          url: '/api/ExecCippReplacemap',
+          url: variablesApi,
           data: { Action: 'AddEdit', tenantId: id },
           relatedQueryKeys: allRelatedKeys,
         }}

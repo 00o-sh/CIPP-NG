@@ -1,14 +1,16 @@
 import { Button } from '@mui/material'
-import { AddBox, Delete, Edit, GitHub } from '@mui/icons-material'
+import { CippIcons } from '../../../../../utils/icon-registry'
 import Link from 'next/link'
 import { ApiGetCall } from '../../../../../api/ApiCall'
 import { useSettings } from '../../../../../hooks/use-settings'
 import { CippTablePage } from '../../../../../components/CippComponents/CippTablePage.jsx'
 import { CippPropertyListCard } from '../../../../../components/CippCards/CippPropertyListCard'
+import { CippPolicyImportDrawer } from '../../../../../components/CippComponents/CippPolicyImportDrawer.jsx'
 import { Layout as DashboardLayout } from '../../../../../layouts/index'
 import { TabbedLayout } from '../../../../../layouts/TabbedLayout'
 import { getCippTranslation } from '../../../../../utils/get-cipp-translation'
 import { getCippFormatting } from '../../../../../utils/get-cipp-formatting'
+import { PermissionButton } from '../../../../../utils/permissions'
 import tabOptions from '../tabOptions.json'
 
 const Page = () => {
@@ -24,14 +26,14 @@ const Page = () => {
   const actions = [
     {
       label: 'Edit Template',
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       link: '/identity/administration/roles/templates/edit?id=[GUID]',
     },
     {
       label: 'Save to GitHub',
       type: 'POST',
       url: '/api/ExecCommunityRepo',
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: 'UploadTemplate',
         GUID: 'GUID',
@@ -77,7 +79,7 @@ const Page = () => {
       label: 'Delete Template',
       type: 'POST',
       url: '/api/RemovePIMRoleSettingsTemplate',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       data: {
         ID: 'GUID',
       },
@@ -120,13 +122,21 @@ const Page = () => {
       tenantInTitle={false}
       actions={actions}
       cardButton={
-        <Button
-          component={Link}
-          href="/identity/administration/roles/templates/add"
-          startIcon={<AddBox />}
-        >
-          Add PIM Template
-        </Button>
+        <>
+          <Button
+            component={Link}
+            href="/identity/administration/roles/templates/add"
+            startIcon={<CippIcons.AddBox />}
+          >
+            Add PIM Template
+          </Button>
+          <CippPolicyImportDrawer
+            buttonText="Browse Catalog"
+            requiredPermissions={['Identity.Role.ReadWrite']}
+            PermissionButton={PermissionButton}
+            mode="PIMRoleSettings"
+          />
+        </>
       }
       offCanvas={offCanvas}
       simpleColumns={[
@@ -147,7 +157,7 @@ const Page = () => {
 }
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 )
