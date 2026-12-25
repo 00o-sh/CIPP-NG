@@ -1,4 +1,5 @@
 import PropTypes from "prop-types";
+import { CippIcons } from "../../utils/icon-registry";
 import {
   Avatar,
   Card,
@@ -11,7 +12,6 @@ import {
   Tooltip,
   CircularProgress,
 } from "@mui/material";
-import { AccountCircle, PhotoCamera, Delete } from "@mui/icons-material";
 import { PropertyList } from "../property-list";
 import { PropertyListItem } from "../property-list-item";
 import { getCippFormatting } from "../../utils/get-cipp-formatting";
@@ -45,7 +45,7 @@ export const CippUserInfoCard = (props) => {
   // Handle image URL with timestamp for cache busting
   const imageUrl =
     user?.id && tenant
-      ? `/api/ListUserPhoto?TenantFilter=${tenant}&UserId=${user.id}&t=${photoTimestamp}`
+      ? `/api/ListUserPhoto?TenantFilter=${tenant}&UserId=${user.id}&Size=medium&t=${photoTimestamp}`
       : undefined;
 
   const handleFileSelect = async (event) => {
@@ -157,7 +157,7 @@ export const CippUserInfoCard = (props) => {
                         variant="circular"
                         src={imageUrl}
                       >
-                        <AccountCircle sx={{ fontSize: 40 }} />
+                        <CippIcons.AccountCircle sx={{ fontSize: 40 }} />
                       </Avatar>
                       {isLoading && (
                         <CircularProgress
@@ -190,7 +190,7 @@ export const CippUserInfoCard = (props) => {
                             "&:hover": { backgroundColor: "action.selected" },
                           }}
                         >
-                          <PhotoCamera fontSize="small" />
+                          <CippIcons.PhotoCamera fontSize="small" />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Remove Photo">
@@ -206,7 +206,7 @@ export const CippUserInfoCard = (props) => {
                             },
                           }}
                         >
-                          <Delete fontSize="small" />
+                          <CippIcons.Delete fontSize="small" />
                         </IconButton>
                       </Tooltip>
                     </Stack>
@@ -253,6 +253,20 @@ export const CippUserInfoCard = (props) => {
                       </Typography>
                       <Typography variant="inherit">
                         {getCippFormatting(user?.onPremisesSyncEnabled, "onPremisesSyncEnabled")}
+                      </Typography>
+                    </Grid>
+
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <Typography variant="inherit" gutterBottom sx={{
+                        color: "text.primary"
+                      }}>
+                        Hard Deletion Protection:
+                      </Typography>
+                      <Typography variant="inherit">
+                        {getCippFormatting(
+                          user?.isHardDeleteProtectionEnabled === true,
+                          "isHardDeleteProtectionEnabled"
+                        )}
                       </Typography>
                     </Grid>
                   </Grid>

@@ -1,11 +1,15 @@
 # Migrating to Hosted CIPP
 
-When you start a **CIPP sponsorship**, you can either:
+When you start a **CIPP subscription**, you can either:
 
 * Continue self-hosting and receive support for that setup, **or**
 * Use the **version hosted by CyberDrain** (fully managed).
 
 If you decide to **migrate** from a self-hosted instance to our **hosted** environment, follow these steps:
+
+{% hint style="warning" %}
+Self-hosted instances still on the Function App and Static Web App infrastructure are no longer supported and no longer receive updates. Either move to the hosted environment with the steps below, or keep self-hosting by moving to the new infrastructure, see [migrating-to-the-new-infrastructure.md](migrating-to-the-new-infrastructure.md "mention").
+{% endhint %}
 
 ***
 
@@ -37,10 +41,10 @@ Go to **Application Settings** → click **Run Backup**.
 
 {% stepper %}
 {% step %}
-**Go to** CIPP's [Management Portal](https://management.cipp.app/) and log in with the GitHub account you used to sponsor.
+**Go to** CIPP's [Management Portal](https://management.cipp.app/) and log in using the email address you signed up with if you subscribed through Stripe, or your GitHub account if you are still using GitHub Sponsors before October 1, 2026.
 
 {% hint style="warning" %}
-NOTE: If you sponsor with an organisation GitHub account, please send in a message to helpdesk@cyberdrain.com with your personal GitHub username so that we can manually add that user to the portal. You cannot log in to the management portal with organisation accounts.
+NOTE: If you are still using GitHub Sponsors and signed up with an organisation account, please send a message to helpdesk@cyberdrain.com with your personal GitHub username so we can help you access the portal. If you have any other trouble accessing the management portal after subscribing, please contact helpdesk@cyberdrain.com.
 {% endhint %}
 {% endstep %}
 
@@ -61,17 +65,17 @@ The CIPP Key Vault holds four secrets you'll need to enter into the hosted setup
 
 {% stepper %}
 {% step %}
-Return to your **self-hosted** instance → **Application Settings** → **Backend**.
+In the Azure portal, open the resource group that holds your **self-hosted** CIPP instance.
 {% endstep %}
 
 {% step %}
-Click **Go to Keyvault**. This opens the Azure portal on your Key Vault's **Overview** blade. Keep this tab open.
+Select the Key Vault in that resource group. This opens its **Overview** blade. Keep this tab open.
 {% endstep %}
 
 {% step %}
 **Grant yourself permission to read the secrets.**
 
-By default, even the user who deployed CIPP does not have data plane access to the secret values; only management plane access to the vault itself. Add yourself under **Access policies** — not under **Access control (IAM)**.
+By default, even the user who deployed CIPP does not have data plane access to the secret values; only management plane access to the vault itself. Add yourself under **Access policies**, not under **Access control (IAM)**.
 
 1. In the Key Vault's left navigation, click **Access policies**.
 2. Click **+ Create**.
@@ -100,7 +104,7 @@ In the Key Vault's left navigation, expand **Objects** and click **Secrets**. Yo
 
 For each of the four secrets:
 
-1. Click the secret name (e.g. `ApplicationID`).
+1. Click the secret name (for example `ApplicationID`).
 2. Click the row for the **current version** (the GUID shown under "Current Version").
 3. At the bottom of the version page, click **Show Secret Value**.
 4. Click the **copy** icon to the right of the revealed value.
@@ -135,7 +139,7 @@ In your **hosted** CIPP instance, navigate to **Application Settings** → **Res
 {% endstep %}
 
 {% step %}
-Wait for the restore to complete—CIPP will import your original configuration and data.
+Wait for the restore to complete. CIPP will import your original configuration and data.
 {% endstep %}
 {% endstepper %}
 
@@ -160,7 +164,7 @@ There are two ways to finish this. Creating a new app registration is simpler an
 
 {% stepper %}
 {% step %}
-In your **hosted** instance, go to **CIPP** → **Advanced** → **Authentication** → **SSO**, or work through the **Complete Authentication Setup** prompt if the instance is showing one.
+In your **hosted** instance, go to **CIPP** → **Advanced** → **Authentication** → **Credentials**, or work through the **Complete Authentication Setup** prompt if the instance is showing one.
 {% endstep %}
 
 {% step %}
@@ -186,12 +190,12 @@ In Entra, open the `CIPP-SSO` app registration → **Authentication**, and add a
 {% endstep %}
 
 {% step %}
-In your **hosted** instance, go to **CIPP** → **Advanced** → **Authentication** → **SSO**, expand **Manual configuration (advanced)**, paste the App ID and secret, and select **Save Manual Configuration**. The instance restarts, which can take up to 60 seconds.
+In your **hosted** instance, go to **CIPP** → **Advanced** → **Authentication** → **Credentials**, expand **Manual configuration (advanced)**, paste the App ID and secret, and select **Save Manual Configuration**. The instance restarts, which can take up to 60 seconds.
 {% endstep %}
 {% endstepper %}
 
 {% hint style="warning" %}
-If you add a custom domain in Step 5 **after** setting up single sign-on, the new hostname has no redirect URI yet and sign-in on it fails. Select **Refresh Sign-in URLs** on the SSO page to add one. The action is additive and never removes a URI.
+If you add a custom domain in Step 5 **after** setting up single sign-on, the new hostname has no redirect URI yet and sign-in on it fails. Select **Refresh Sign-in URLs** on the SSO App Registration card to add one. The action is additive and never removes a URI.
 {% endhint %}
 
 {% hint style="info" %}

@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry";
 import { useForm, useWatch } from "react-hook-form";
 import CippFormComponent from "../../../../components/CippComponents/CippFormComponent";
 import { Grid } from "@mui/system";
@@ -22,13 +23,15 @@ import {
   SvgIcon,
   Typography,
 } from "@mui/material";
-import { PlusIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
+import { useMultiPartner } from "../../../../hooks/use-multi-partner";
 import { CippPropertyList } from "../../../../components/CippComponents/CippPropertyList";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import NextLink from "next/link";
+import { useRouter } from "next/router";
 
 const Page = () => {
+  const router = useRouter();
+  const { templateId } = router.query;
   const [inviteData, setInviteData] = useState([]);
   const [createDefaults, setCreateDefaults] = useState(false);
 
@@ -41,7 +44,7 @@ const Page = () => {
 
   const createCippDefaults = ApiPostCall({
     urlFromData: true,
-    relatedQueryKeys: ["ListGDAPRoleTemplatesAutocomplete", "ListGDAPRoleTemplates"],
+    relatedQueryKeys: ["ListGDAPRoleTemplates*"],
   });
 
   const templateList = ApiGetCall({
@@ -58,6 +61,31 @@ const Page = () => {
     }
   }, [templateList.isSuccess]);
 
+  // Arriving from a role template's "Create Invite" action: preselect that template.
+  useEffect(() => {
+    if (!templateId || !templateList.isSuccess) return;
+    const template = (templateList?.data?.Results ?? []).find(
+      (t) => t.TemplateId === templateId
+    );
+    if (template) {
+      formControl.setValue("roleMappings", {
+        label: template.TemplateId,
+        value: template.RoleMappings,
+      });
+    }
+  }, [templateId, templateList.isSuccess, templateList.data]);
+
+  const { hasMultiplePartners, partnerOptions, partners } = useMultiPartner();
+  const selectedPartner = useWatch({ control: formControl.control, name: "partnerTenant" });
+  const primaryPartnerId = partners.find((partner) => partner.IsPrimary)?.partnerTenantId;
+  const effectivePartnerId = selectedPartner?.value || primaryPartnerId;
+  const templateMatchesPartner = (template) => {
+    if (!effectivePartnerId) return true;
+    const templatePartners = String(template.partnerTenantId || primaryPartnerId || "")
+      .split(",")
+      .filter(Boolean);
+    return templatePartners.includes(effectivePartnerId);
+  };
   const addInvites = ApiPostCall({
     urlFromData: true,
     relatedQueryKeys: ["GDAPInvite"],
@@ -69,6 +97,7 @@ const Page = () => {
     const eachInvite = Array.from({ length: values.inviteCount }, (_, i) => ({
       roleMappings: values.roleMappings.value,
       Reference: values.Reference,
+      ...(values.partnerTenant?.value ? { partnerTenantId: values.partnerTenant.value } : {}),
     }));
 
     addInvites.mutate({
@@ -143,7 +172,7 @@ const Page = () => {
                       sx={{ ml: 2 }}
                       startIcon={
                         <SvgIcon fontSize="small">
-                          <PlusIcon />
+                          <CippIcons.PlusIcon />
                         </SvgIcon>
                       }
                     >
@@ -156,6 +185,19 @@ const Page = () => {
                 </Grid>
               </>
             )}
+            {hasMultiplePartners && (
+              <Grid size={{ xs: 12 }}>
+                <CippFormComponent
+                  formControl={formControl}
+                  name="partnerTenant"
+                  label="Create invite under Partner Tenant (defaults to the primary)"
+                  type="autoComplete"
+                  options={partnerOptions}
+                  multiple={false}
+                  creatable={false}
+                />
+              </Grid>
+            )}
             <Grid size={{ xs: 12, md: 6 }}>
               <CippFormComponent
                 formControl={formControl}
@@ -164,10 +206,12 @@ const Page = () => {
                 type="autoComplete"
                 api={{
                   url: "/api/ExecGDAPRoleTemplate",
-                  queryKey: "ListGDAPRoleTemplatesAutocomplete",
+                  queryKey: `ListGDAPRoleTemplatesAutocomplete-${effectivePartnerId ?? ""}`,
                   dataKey: "Results",
                   labelField: (option) => option.TemplateId,
                   valueField: (option) => option.RoleMappings,
+                  dataFilter: (options) =>
+                    options.filter((option) => templateMatchesPartner(option.rawData ?? {})),
                 }}
                 multiple={false}
                 creatable={false}
@@ -203,7 +247,7 @@ const Page = () => {
             {selectedTemplate?.value && (
               <Grid size={12}>
                 <Accordion variant="outlined">
-                  <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <AccordionSummary expandIcon={<CippIcons.ExpandMore />}>
                     Selected Role Mappings
                   </AccordionSummary>
                   <AccordionDetails>
@@ -228,6 +272,7 @@ const Page = () => {
                 </Typography>
               </Alert>
             )}
+            <CippApiResults apiObject={addInvites} errorsOnly={true} />
             {inviteData?.length > 0 && (
               <>
                 <Grid size={12}>
@@ -249,7 +294,7 @@ const Page = () => {
             onClick={formControl.handleSubmit(handleSubmit)}
             startIcon={
               <SvgIcon fontSize="small">
-                <PlusIcon />
+                <CippIcons.PlusIcon />
               </SvgIcon>
             }
           >
@@ -261,6 +306,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

@@ -13,16 +13,20 @@ The editor is built from the Graph schema, so it exposes conditions the policy l
 
 ## Users and Groups
 
-Defines who the policy applies to.
+Defines who the policy applies to. Entra stores the assigned users and groups as object IDs; the editor resolves them to names when it opens, and the four pickers search the tenant as you type, so you pick the account or group by name rather than looking up its ID first.
 
-| Field                   | Description                                                        |
-| ----------------------- | ------------------------------------------------------------------ |
-| Include Users           | The users the policy targets.                                      |
-| Exclude Users           | Users exempt from the policy.                                      |
-| Include Groups          | The groups the policy targets.                                     |
-| Exclude Groups          | Groups exempt from the policy.                                     |
-| Include Directory Roles | Directory roles the policy targets, for scoping to administrators. |
-| Exclude Directory Roles | Directory roles exempt from the policy.                            |
+| Field                   | Description                                                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Include Users           | The users the policy targets, shown as display name with the user principal name in brackets. `All`, `None` and `GuestsOrExternalUsers` are offered as fixed options alongside the search results. |
+| Exclude Users           | Users exempt from the policy. `GuestsOrExternalUsers` is offered as a fixed option.                                                                                    |
+| Include Groups          | The groups the policy targets, shown by display name.                                                                                                                    |
+| Exclude Groups          | Groups exempt from the policy.                                                                                                                                           |
+| Include Directory Roles | Directory roles the policy targets, for scoping to administrators. Lists the tenant's role definitions by name, custom roles included.                                  |
+| Exclude Directory Roles | Directory roles exempt from the policy.                                                                                                                                  |
+
+{% hint style="info" %}
+Type at least two characters to search. The search matches the start of any word in a display name, user principal name or mail address, so `smi` finds **John Smith**. A user or group that has been deleted since it was assigned cannot be resolved and shows its raw object ID instead; remove it from the policy if it is no longer wanted. Pasting an object ID still works, for an account the search does not surface.
+{% endhint %}
 
 ### Include or Exclude Guests or External Users
 
@@ -46,8 +50,8 @@ Entra ID rejects an include block that is combined with `All`, `None` or `Guests
 
 | Field                                | Description                                                                                |
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Include Applications                 | The applications the policy targets.                                                       |
-| Exclude Applications                 | Applications exempt from the policy.                                                       |
+| Include Applications                 | The applications the policy targets, picked by name from the tenant's enterprise applications, or the fixed options such as `All` and `Office365`. |
+| Exclude Applications                 | Applications exempt from the policy, picked by name from the tenant's enterprise applications. |
 | User Actions (instead of cloud apps) | Targets a user action, such as registering security information, in place of applications. |
 | Authentication Context               | Authentication context references the policy protects, used in place of cloud apps.        |
 
@@ -67,8 +71,12 @@ Targets applications by attribute rather than by name, which keeps the policy cu
 | Client App Types  | The client app types the policy applies to, for example browser or mobile apps. At least one is required. |
 | Include Platforms | Device platforms the policy targets.                                                                      |
 | Exclude Platforms | Device platforms exempt from the policy.                                                                  |
-| Include Locations | Named locations the policy targets.                                                                       |
-| Exclude Locations | Named locations exempt from the policy.                                                                   |
+| Include Locations | Named locations the policy targets, picked by name from the tenant's named locations, or `All` / `AllTrusted`. |
+| Exclude Locations | Named locations exempt from the policy, picked by name from the tenant's named locations, or `AllTrusted`.     |
+
+{% hint style="info" %}
+Entra stores applications, directory roles and named locations as IDs; the editor shows them by name when it opens. A named location, user or group typed by name instead of picked from the list is matched to the tenant by its exact display name when you save. If nothing in the tenant has that name, or more than one object shares it, the save stops with an error naming the value and the policy is left unchanged; pick the right one from the list instead.
+{% endhint %}
 
 ### Device Filter
 
@@ -76,6 +84,12 @@ Targets applications by attribute rather than by name, which keeps the policy cu
 | ------------------ | -------------------------------------------------------------------------- |
 | Device Filter Mode | Whether devices matching the rule are included or excluded.                |
 | Device Filter Rule | The filter expression, for example `device.extensionAttribute1 -eq "SAW"`. |
+
+### Authentication Flows
+
+| Field                                | Description                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Authentication Flow Transfer Methods | The authentication flows the policy applies to: **Device code flow**, **Authentication transfer**, or both. |
 
 ### Risk Levels
 
@@ -87,12 +101,6 @@ Marked in the interface as requiring **Entra ID P2**.
 | User Risk Levels              | Risk levels for the account itself that trigger the policy.  |
 | Service Principal Risk Levels | Risk levels for workload identities that trigger the policy. |
 | Insider Risk Levels           | Insider risk levels that trigger the policy.                 |
-
-### Authentication Flows
-
-| Field                                | Description                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------ |
-| Authentication Flow Transfer Methods | The authentication transfer methods the policy applies to, such as device code flow. |
 
 ### Workload Identities
 
@@ -136,6 +144,8 @@ Collapsed by default, since most policies do not use these.
 | Enable Persistent Browser        | Controls whether the browser session persists across restarts.                                                                 |
 | Persistence Mode                 | Whether sessions are always persistent or never persistent.                                                                    |
 | Disable Resilience Defaults      | Stops Entra extending existing sessions during an outage. Leaving resilience defaults on is the safer choice for most tenants. |
+| Enable Security Profile          | Applies a Global Secure Access web content filtering security profile. Needs a Microsoft Entra Internet Access licence. |
+| Security profile                 | One of this tenant's [security profiles](../../gsa/security-profiles/README.md). |
 
 {% hint style="info" %}
 Saving writes the policy as the editor shows it rather than merging with what the tenant already had. Anything you clear here, whether an exclusion, a platform condition or a session control, is cleared on the policy itself.

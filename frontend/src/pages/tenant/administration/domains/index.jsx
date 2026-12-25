@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { CheckCircle, Star, Delete } from "@mui/icons-material";
 import { CippAddDomainDrawer } from "../../../../components/CippComponents/CippAddDomainDrawer.jsx";
 import { CippDomainVerificationRecords } from "../../../../components/CippComponents/CippDomainVerificationRecords.jsx";
 import { CippDomainServiceConfigurationRecords } from "../../../../components/CippComponents/CippDomainServiceConfigurationRecords.jsx";
@@ -8,8 +8,11 @@ import { Box, Typography, Divider } from "@mui/material";
 import { Stack } from "@mui/system";
 import { CippPropertyList } from "../../../../components/CippComponents/CippPropertyList";
 import { getCippFormatting } from "../../../../utils/get-cipp-formatting";
+import { usePermissions } from "../../../../hooks/use-permissions.js";
 
 const Page = () => {
+  const { checkPermissions } = usePermissions();
+  const canMigrate = checkPermissions(["Tenant.DomainMigration.ReadWrite"]);
   const pageTitle = "Domains";
   const apiUrl = "/api/ListGraphRequest";
 
@@ -82,7 +85,7 @@ const Page = () => {
           label: "Verify Domain",
           condition: (row) => !row.isVerified,
           type: "POST",
-          icon: <CheckCircle />,
+          icon: <CippIcons.CheckCircle />,
           url: "/api/ExecDomainAction",
           data: { domain: "id", Action: "verify" },
           confirmText:
@@ -94,7 +97,7 @@ const Page = () => {
           label: "Set as Default",
           condition: (row) => !row.isDefault && row.isVerified,
           type: "POST",
-          icon: <Star />,
+          icon: <CippIcons.Star />,
           url: "/api/ExecDomainAction",
           data: { domain: "id", Action: "setDefault" },
           confirmText: "Are you sure you want to set [id] as the default domain?",
@@ -102,10 +105,16 @@ const Page = () => {
           hideBulk: true,
         },
         {
+          label: "Move users to this domain",
+          link: "/tenant/tools/domain-migration?targetDomain=[id]",
+          icon: <CippIcons.SwapHoriz />,
+          condition: (row) => canMigrate && row.isVerified,
+        },
+        {
           label: "Delete Domain",
           condition: (row) => !row.isDefault && !row.isInitial,
           type: "POST",
-          icon: <Delete />,
+          icon: <CippIcons.Delete />,
           url: "/api/ExecDomainAction",
           data: { domain: "id", Action: "delete" },
           confirmText: "Are you sure you want to delete [id]? This action cannot be undone.",
@@ -118,6 +127,6 @@ const Page = () => {
 };
 
 // Adding the layout for the dashboard
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

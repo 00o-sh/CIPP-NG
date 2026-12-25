@@ -9,18 +9,18 @@ import {
   SvgIcon,
   Typography,
 } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry";
 import CippButtonCard from "../CippCards/CippButtonCard";
 import { ApiGetCall } from "../../api/ApiCall";
 import { useEffect, useState } from "react";
 import { CippPermissionResults } from "./CippPermissionResults";
 import { CippGDAPResults } from "./CippGDAPResults";
-import { Close, Sync } from "@mui/icons-material";
 import { CippTenantResults } from "./CippTenantResults";
 import { CippTimeAgo } from "../CippComponents/CippTimeAgo";
-import { Description } from "@mui/icons-material";
 
 const CippPermissionCheck = (props) => {
-  const { type, importReport = false, variant } = props;
+  const { type, importReport = false, variant, partnerTenantId } = props;
+  const isPrimaryPartner = !partnerTenantId;
   const [skipCache, setSkipCache] = useState(false);
   const [cardIcon, setCardIcon] = useState(null);
   const [offcanvasVisible, setOffcanvasVisible] = useState(false);
@@ -33,9 +33,13 @@ const CippPermissionCheck = (props) => {
 
   const executeCheck = ApiGetCall({
     url: "/api/ExecAccessChecks",
-    data: { Type: type, SkipCache: skipCache },
+    data: {
+      Type: type,
+      SkipCache: skipCache,
+      ...(partnerTenantId ? { partnerTenantId } : {}),
+    },
     waiting: importReport ? false : true,
-    queryKey: `ExecAccessChecks-${type}`,
+    queryKey: `ExecAccessChecks-${type}${partnerTenantId ? `-${partnerTenantId}` : ""}`,
   });
 
   const handlePermissionCheck = () => {
@@ -69,7 +73,7 @@ const CippPermissionCheck = (props) => {
               size="small"
               startIcon={
                 <SvgIcon fontSize="small">
-                  <Sync />
+                  <CippIcons.Sync />
                 </SvgIcon>
               }
               onClick={handlePermissionCheck}
@@ -88,7 +92,7 @@ const CippPermissionCheck = (props) => {
                 disabled={executeCheck.isPending || executeCheck.isFetching}
               >
                 <SvgIcon fontSize="small" style={{ marginRight: 4 }}>
-                  <Description />
+                  <CippIcons.Description />
                 </SvgIcon>
                 Details
               </Button>
@@ -171,7 +175,7 @@ const CippPermissionCheck = (props) => {
                       size="small"
                       onClick={() => setShowAlertMessage(false)}
                     >
-                      <Close fontSize="inherit" />
+                      <CippIcons.Close fontSize="inherit" />
                     </IconButton>
                   }
                 >
@@ -183,6 +187,7 @@ const CippPermissionCheck = (props) => {
               <CippPermissionResults
                 executeCheck={executeCheck}
                 importReport={importReport?.[type]}
+                isPrimaryPartner={isPrimaryPartner}
                 setSkipCache={setSkipCache}
                 offcanvasVisible={offcanvasVisible}
                 setOffcanvasVisible={setOffcanvasVisible}
@@ -193,6 +198,7 @@ const CippPermissionCheck = (props) => {
               <CippGDAPResults
                 executeCheck={executeCheck}
                 importReport={importReport?.[type]}
+                isPrimaryPartner={isPrimaryPartner}
                 offcanvasVisible={offcanvasVisible}
                 setOffcanvasVisible={setOffcanvasVisible}
                 setCardIcon={setCardIcon}

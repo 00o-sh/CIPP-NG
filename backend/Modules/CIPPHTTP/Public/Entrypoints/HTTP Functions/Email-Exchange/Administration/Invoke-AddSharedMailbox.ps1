@@ -16,15 +16,21 @@ function Invoke-AddSharedMailbox {
     $MailboxObject = $Request.Body
     $Tenant = $MailboxObject.tenantID
     $Aliases = $MailboxObject.addedAliases -split '\n'
+    $Failed = 0
 
     try {
 
         $Email = "$($MailboxObject.username)@$($MailboxObject.domain)"
-        $BodyToShip = [pscustomobject] @{
-            displayName        = $MailboxObject.displayName
-            name               = $MailboxObject.username
-            primarySMTPAddress = $Email
+        $BodyToShip = @{
+            DisplayName        = $MailboxObject.displayName
+            Name               = $MailboxObject.username
+            PrimarySmtpAddress = $Email
             Shared             = $true
+        }
+        # Optional mailbox Name and Alias, for when the username is already another mailbox's name
+        if (-not [string]::IsNullOrWhiteSpace($MailboxObject.alias)) {
+            $BodyToShip.Name = $MailboxObject.alias.Trim()
+            $BodyToShip.Alias = $BodyToShip.Name
         }
         $AddSharedRequest = New-ExoRequest -tenantid $Tenant -cmdlet 'New-Mailbox' -cmdParams $BodyToShip
         $Results.Add("Successfully created shared mailbox: $Email.")
@@ -35,6 +41,7 @@ function Invoke-AddSharedMailbox {
             $null = Set-CIPPSignInState -userid $AddSharedRequest.ExternalDirectoryObjectId -TenantFilter $Tenant -APIName $APIName -Headers $Headers -AccountEnabled $false
             $Results.Add("Blocked sign-in for shared mailbox $Email")
         } catch {
+            $Failed++
             $ErrorMessage = Get-CippException -Exception $_
             $Message = "Failed to block sign-in for shared mailbox $Email Error: $($ErrorMessage.NormalizedError)"
             Write-LogMessage -Headers $Headers -API $APIName -tenant $Tenant -message $Message -Sev 'Error' -LogData $ErrorMessage
@@ -55,19 +62,20 @@ function Invoke-AddSharedMailbox {
                 $Results.Add($Message)
 
             } catch {
+                $Failed++
                 $ErrorMessage = Get-CippException -Exception $_
                 $Message = "Failed to add aliases to $Email : $($ErrorMessage.NormalizedError)"
                 Write-LogMessage -Headers $Headers -API $APIName -tenant $Tenant -message $Message -Sev 'Error' -LogData $ErrorMessage
                 $Results.Add($Message)
             }
         }
-        $StatusCode = [HttpStatusCode]::OK
+        $StatusCode = $Failed ? [HttpStatusCode]::MultiStatus : [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         $Message = "Failed to create shared mailbox. $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $Tenant -message $Message -Sev 'Error' -LogData $ErrorMessage
         $Results.Add($Message)
-        $StatusCode = [HttpStatusCode]::Forbidden
+        $StatusCode = [HttpStatusCode]::InternalServerError
     }
 
 

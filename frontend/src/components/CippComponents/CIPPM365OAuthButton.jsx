@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { Alert, Button, Typography, CircularProgress, Box } from '@mui/material'
-import { Microsoft, Login, Refresh } from '@mui/icons-material'
 import { ApiGetCall } from '../../api/ApiCall'
 import { CippCopyToClipBoard } from './CippCopyToClipboard'
 import { CippApiDialog } from './CippApiDialog'
@@ -18,6 +18,8 @@ export const CIPPM365OAuthButton = ({
   validateServiceAccount = true,
   promptBeforeAuth = false,
   disabled = false,
+  // Extra fields merged into the automatic ExecUpdateRefreshToken call after sign-in.
+  tokenUpdateBody = {},
 }) => {
   const [authInProgress, setAuthInProgress] = useState(false)
   const [authError, setAuthError] = useState(null)
@@ -311,12 +313,11 @@ export const CIPPM365OAuthButton = ({
           tenantId = idTokenPayload.tid
         }
 
-        if (username && username.includes('@') && username.includes('.onmicrosoft.com')) {
-          onmicrosoftDomain = username.split('@')[1]
-        } else if (idTokenPayload.iss) {
-          const issuerMatch = idTokenPayload.iss.match(/https:\/\/sts\.windows\.net\/([^/]+)\//)
-          if (issuerMatch && issuerMatch[1]) {
-          }
+        // Only accept the domain part when it actually ends in .onmicrosoft.com; a plain
+        // substring check would also match user@evil.onmicrosoft.com.example.
+        const domainPart = username && username.includes('@') ? username.split('@')[1] : ''
+        if (domainPart && domainPart.toLowerCase().endsWith('.onmicrosoft.com')) {
+          onmicrosoftDomain = domainPart
         }
         setIsServiceAccount(checkIsServiceAccount(username))
       } catch (error) {}
@@ -572,6 +573,7 @@ export const CIPPM365OAuthButton = ({
                   refreshtoken: tokenData.refresh_token,
                   tenantMode: tokenData.tenantMode,
                   allowPartnerTenantManagement: tokenData.allowPartnerTenantManagement,
+                  ...tokenUpdateBody,
                 }),
               })
 
@@ -907,13 +909,13 @@ export const CIPPM365OAuthButton = ({
         color="primary"
         startIcon={
           canRestartDeviceLogin ? (
-            <Refresh />
+            <CippIcons.Refresh />
           ) : authInProgress || codeRetrievalInProgress ? (
             <CircularProgress size="1rem" color="inherit" />
           ) : tokens.accessToken ? (
-            <Refresh />
+            <CippIcons.Refresh />
           ) : (
-            <Microsoft />
+            <CippIcons.Microsoft />
           )
         }
       >

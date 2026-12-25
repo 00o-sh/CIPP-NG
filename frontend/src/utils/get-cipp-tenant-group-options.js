@@ -139,6 +139,11 @@ export const getTenantGroupPropertyOptions = () => {
       value: "gdapRelationshipAge",
       type: "gdapAge",
     },
+    {
+      label: "Mail Provider",
+      value: "mailProvider",
+      type: "mailProvider",
+    },
   ];
 };
 
@@ -209,8 +214,8 @@ export const getTenantGroupOperatorOptions = (propertyType) => {
     return [...numericOperators, ...baseOperators];
   }
 
-  // Delegated Access Status only supports equals/not equals
-  if (propertyType === "delegatedAccess") {
+  // Mail Provider only supports equals/not equals
+  if (propertyType === "mailProvider") {
     return baseOperators;
   }
 
@@ -219,7 +224,7 @@ export const getTenantGroupOperatorOptions = (propertyType) => {
     return arrayOperators;
   }
 
-  // License and Service Plan support all operators
+  // License, Service Plan and Delegated Access Status support all operators
   return [...baseOperators, ...arrayOperators];
 };
 

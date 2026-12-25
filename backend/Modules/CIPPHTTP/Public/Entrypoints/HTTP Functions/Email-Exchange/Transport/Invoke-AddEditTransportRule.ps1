@@ -107,7 +107,7 @@ function Invoke-AddEditTransportRule {
     $GenerateIncidentReport = $Request.Body.GenerateIncidentReport
     $IncidentReportContent = $Request.Body.IncidentReportContent
     $GenerateNotification = $Request.Body.GenerateNotification
-    $ApplyOME = $Request.Body.ApplyOME
+    $ApplyRightsProtectionTemplate = $Request.Body.ApplyRightsProtectionTemplate
 
     # Extract exception fields (ExceptIf versions)
     $ExceptIfFrom = $Request.Body.ExceptIfFrom
@@ -240,6 +240,27 @@ function Invoke-AddEditTransportRule {
         $State = $true
     }
 
+    # A recipient, group or domain condition sent without a usable value would be left off the rule, widening it to more mail than asked.
+    foreach ($Prefix in '', 'ExceptIf') {
+        foreach ($BaseName in 'From', 'FromMemberOf', 'SentTo', 'SentToMemberOf', 'AnyOfToHeader', 'AnyOfToHeaderMemberOf', 'AnyOfCcHeader', 'AnyOfCcHeaderMemberOf', 'AnyOfToCcHeader', 'AnyOfToCcHeaderMemberOf', 'SenderDomainIs', 'RecipientDomainIs') {
+            $ConditionName = "$Prefix$BaseName"
+            $ConditionValue = Get-Variable -Name $ConditionName -ValueOnly
+            if ($null -eq $ConditionValue) { continue }
+            $ConditionEntries = @($ConditionValue)
+            $HasBlankEntry = $ConditionEntries.Count -eq 0
+            foreach ($Entry in $ConditionEntries) {
+                $EntryValue = if ($Entry -is [string]) { $Entry } else { $Entry.value ?? $Entry.userPrincipalName ?? $Entry.id }
+                if ([string]::IsNullOrWhiteSpace($EntryValue)) { $HasBlankEntry = $true }
+            }
+            if ($HasBlankEntry) {
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::BadRequest
+                        Body       = @{ Results = "Transport rule '$Name' was not saved. '$ConditionName' has an empty value, so the rule would apply to more mail than intended. Choose a mail-enabled group, recipient or domain for it, or remove it from the rule." }
+                    })
+            }
+        }
+    }
+
     # Process array fields for recipients/users
     $From = ConvertTo-FieldArray -Field $From
     $FromMemberOf = ConvertTo-FieldArray -Field $FromMemberOf
@@ -344,8 +365,13 @@ function Invoke-AddEditTransportRule {
             $locationValue = if ($SenderAddressLocation.value) { $SenderAddressLocation.value } else { $SenderAddressLocation }
             $ruleParams.Add('SenderAddressLocation', $locationValue)
         }
-        if ($null -ne $ActivationDate -and $ActivationDate -ne '') { $ruleParams.Add('ActivationDate', $ActivationDate) }
-        if ($null -ne $ExpiryDate -and $ExpiryDate -ne '') { $ruleParams.Add('ExpiryDate', $ExpiryDate) }
+        # The date picker sends Unix seconds, which Exchange would read as ticks from year 1
+        if ($null -ne $ActivationDate -and $ActivationDate -ne '') {
+            $ruleParams.Add('ActivationDate', ($ActivationDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$ActivationDate).UtcDateTime : ([DateTime]$ActivationDate).ToUniversalTime()))
+        }
+        if ($null -ne $ExpiryDate -and $ExpiryDate -ne '') {
+            $ruleParams.Add('ExpiryDate', ($ExpiryDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$ExpiryDate).UtcDateTime : ([DateTime]$ExpiryDate).ToUniversalTime()))
+        }
 
         # Condition parameters
         if ($null -ne $From -and $From.Count -gt 0) { $ruleParams.Add('From', $From) }
@@ -519,7 +545,7 @@ function Invoke-AddEditTransportRule {
         if ($null -ne $GenerateNotification -and $GenerateNotification -ne '') {
             $ruleParams.Add('GenerateNotification', $GenerateNotification)
         }
-        if ($null -ne $ApplyOME) { $ruleParams.Add('ApplyOME', $ApplyOME) }
+        if ($ApplyRightsProtectionTemplate) { $ruleParams.Add('ApplyRightsProtectionTemplate', $ApplyRightsProtectionTemplate) }
 
         # Exception parameters (ExceptIf versions)
         if ($null -ne $ExceptIfFrom -and $ExceptIfFrom.Count -gt 0) { $ruleParams.Add('ExceptIfFrom', $ExceptIfFrom) }

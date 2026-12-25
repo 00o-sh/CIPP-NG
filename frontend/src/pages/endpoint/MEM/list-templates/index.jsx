@@ -1,10 +1,12 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from '../list-policies/tabOptions.json'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { PencilIcon, TrashIcon } from '@heroicons/react/24/outline'
-import { Edit, GitHub, LocalOffer, LocalOfferOutlined, CopyAll } from '@mui/icons-material'
 import CippJsonView from '../../../../components/CippFormPages/CippJSONView'
 import { ApiGetCall } from '../../../../api/ApiCall'
 import { CippPolicyImportDrawer } from '../../../../components/CippComponents/CippPolicyImportDrawer.jsx'
+import { CippGPOImportDrawer } from '../../../../components/CippComponents/CippGPOImportDrawer.jsx'
 import { PermissionButton } from '../../../../utils/permissions'
 import {
   Box,
@@ -36,9 +38,36 @@ const Page = () => {
       label: 'Edit Template',
       link: `/endpoint/MEM/list-templates/edit?id=[GUID]`,
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: 'info',
       condition: (row) => row.isSynced === false,
+    },
+    {
+      label: 'Validate Template',
+      type: 'POST',
+      url: '/api/ExecValidateIntuneTemplate',
+      data: { ID: 'GUID' },
+      fields: [
+        {
+          type: 'autoComplete',
+          name: 'tenantFilter',
+          label: 'Check against a tenant (optional)',
+          multiple: false,
+          creatable: false,
+          api: {
+            url: '/api/ListTenants?AllTenantSelector=false',
+            labelField: (option) => `${option.displayName} (${option.defaultDomainName})`,
+            valueField: 'defaultDomainName',
+            queryKey: 'ListTenants-ValidateIntuneTemplate',
+            excludeTenantFilter: true,
+          },
+        },
+      ],
+      confirmText:
+        'Check [displayName] for problems that would stop it deploying. Nothing is saved or deployed. Pick a tenant to also check its replacement variables and setting availability.',
+      multiPost: false,
+      icon: <CippIcons.ShieldCheckIcon />,
+      color: 'info',
     },
     {
       label: 'Edit Template Name and Description',
@@ -64,7 +93,7 @@ const Page = () => {
       confirmText:
         'Enter the new name and description for the template. Warning: This will disconnect the template from a template library if applied.',
       multiPost: false,
-      icon: <PencilIcon />,
+      icon: <CippIcons.Edit />,
       color: 'info',
     },
     {
@@ -75,7 +104,7 @@ const Page = () => {
       confirmText:
         'Are you sure you want to clone [displayName]? Cloned template are no longer synced with a template library.',
       multiPost: false,
-      icon: <CopyAll />,
+      icon: <CippIcons.CopyAll />,
       color: 'info',
     },
     {
@@ -103,7 +132,7 @@ const Page = () => {
       ],
       confirmText: 'Select an existing package, or type a new package name.',
       multiPost: true,
-      icon: <LocalOffer />,
+      icon: <CippIcons.LocalOffer />,
       color: 'info',
     },
     {
@@ -113,14 +142,14 @@ const Page = () => {
       data: { GUID: 'GUID', Remove: true },
       confirmText: 'Are you sure you want to remove the selected template(s) from their package?',
       multiPost: true,
-      icon: <LocalOfferOutlined />,
+      icon: <CippIcons.LocalOfferOutlined />,
       color: 'warning',
     },
     {
       label: 'Save to GitHub',
       type: 'POST',
       url: '/api/ExecCommunityRepo',
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: 'UploadTemplate',
         GUID: 'GUID',
@@ -167,7 +196,7 @@ const Page = () => {
       data: { ID: 'GUID' },
       confirmText: 'Do you want to delete the template?',
       multiPost: false,
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       color: 'danger',
     },
   ]
@@ -186,12 +215,15 @@ const Page = () => {
                 letterSpacing: 0.5,
               }}
             >
-              Used in Standards Templates
+              Used in Baselines and Standards Templates
             </Typography>
             <Table size="small" sx={{ mt: 1 }}>
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ fontWeight: 600 }}>Template Name</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Name</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Type</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Stage</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Remediation</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>Included In</TableCell>
                 </TableRow>
               </TableHead>
@@ -210,18 +242,42 @@ const Page = () => {
                       </Link>
                     </TableCell>
                     <TableCell>
+                      <Chip
+                        label={u.kind ?? 'Standards Template'}
+                        size="small"
+                        variant="outlined"
+                        color={u.kind === 'Baseline' ? 'primary' : 'default'}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      {u.kind === 'Baseline' && u.stage
+                        ? `${u.stage}${u.stageCount > 1 ? ` of ${u.stageCount}` : ''}${
+                            u.stageName ? ` (${u.stageName})` : ''
+                          }`
+                        : '-'}
+                    </TableCell>
+                    <TableCell>
+                      {u.remediateEnabled ? (
+                        <Chip label="Remediate" size="small" color="success" />
+                      ) : (
+                        <Chip label="Report only" size="small" variant="outlined" />
+                      )}
+                    </TableCell>
+                    <TableCell>
                       {u.matchType === 'package' ? (
                         <Tooltip title={`Included via package tag "${u.package}"`} arrow>
                           <Chip
                             label={u.package}
                             size="small"
                             color="warning"
-                            icon={<LocalOffer style={{ fontSize: 14 }} />}
+                            icon={<CippIcons.LocalOffer style={{ fontSize: 14 }} />}
                           />
                         </Tooltip>
                       ) : (
                         <Tooltip
-                          title="This template is directly referenced by GUID in the standards template"
+                          title={`This template is directly selected by GUID in the ${
+                            u.kind === 'Baseline' ? 'baseline' : 'standards template'
+                          }`}
                           arrow
                         >
                           <Chip label="Direct" size="small" variant="outlined" />
@@ -240,7 +296,7 @@ const Page = () => {
     size: 'lg',
   }
 
-  const simpleColumns = ['displayName', 'isSynced', 'package', 'description', 'Type', 'usage']
+  const simpleColumns = ['displayName', 'isSynced', 'source', 'package', 'description', 'Type', 'usage']
 
   const filterList = [
     {
@@ -267,17 +323,36 @@ const Page = () => {
         filters={filterList}
         queryKey="ListIntuneTemplates-table"
         cardButton={
-          <CippPolicyImportDrawer
-            buttonText="Browse Catalog"
-            requiredPermissions={cardButtonPermissions}
-            PermissionButton={PermissionButton}
-            mode="Intune"
-          />
+          <Stack direction="row" spacing={2}>
+            <PermissionButton
+              requiredPermissions={cardButtonPermissions}
+              component={NextLink}
+              href="/endpoint/MEM/list-templates/add"
+              startIcon={<CippIcons.Add />}
+            >
+              Create New Template
+            </PermissionButton>
+            <CippPolicyImportDrawer
+              buttonText="Browse Catalog"
+              requiredPermissions={cardButtonPermissions}
+              PermissionButton={PermissionButton}
+              mode="Intune"
+            />
+            <CippGPOImportDrawer
+              requiredPermissions={cardButtonPermissions}
+              PermissionButton={PermissionButton}
+            />
+          </Stack>
         }
       />
     </>
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout usesTenant={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
 export default Page

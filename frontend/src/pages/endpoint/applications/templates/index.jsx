@@ -1,13 +1,14 @@
 import { useState } from 'react'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from '../list/tabOptions.json'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { TrashIcon } from '@heroicons/react/24/outline'
-import { Edit, RocketLaunch } from '@mui/icons-material'
 import { CippAppTemplateDrawer } from '../../../../components/CippComponents/CippAppTemplateDrawer'
 import CippJsonView from '../../../../components/CippFormPages/CippJSONView'
-import { Box } from '@mui/material'
+import { Box, Card, CardContent } from '@mui/material'
+import { CippAppPackageStorageUsage } from '../../../../components/CippComponents/CippAppPackageStorageUsage'
 import { ApiGetCall } from '../../../../api/ApiCall'
-import { GitHub } from '@mui/icons-material'
 
 const Page = () => {
   const pageTitle = 'Application Templates'
@@ -24,7 +25,7 @@ const Page = () => {
     {
       label: 'Edit Template',
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: 'info',
       noConfirm: true,
       customFunction: (row) => {
@@ -36,7 +37,7 @@ const Page = () => {
       label: 'Save to GitHub',
       type: 'POST',
       url: '/api/ExecCommunityRepo',
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: {
         Action: 'UploadTemplate',
         GUID: 'GUID',
@@ -80,7 +81,7 @@ const Page = () => {
       label: 'Deploy Template',
       type: 'POST',
       url: '/api/ExecDeployAppTemplate',
-      icon: <RocketLaunch />,
+      icon: <CippIcons.RocketLaunch />,
       color: 'info',
       fields: [
         {
@@ -107,10 +108,10 @@ const Page = () => {
           label: 'Override Assignment (optional)',
           options: [
             { label: 'Keep template assignment', value: '' },
-            { label: 'Do not assign', value: 'On' },
-            { label: 'Assign to all users', value: 'allLicensedUsers' },
-            { label: 'Assign to all devices', value: 'AllDevices' },
-            { label: 'Assign to all users and devices', value: 'AllDevicesAndUsers' },
+            { label: 'Do Not Assign', value: 'On' },
+            { label: 'Assign to All Users', value: 'allLicensedUsers' },
+            { label: 'Assign to All Devices', value: 'AllDevices' },
+            { label: 'Assign to All Users and Devices', value: 'AllDevicesAndUsers' },
             { label: 'Assign to Custom Group', value: 'customGroup' },
           ],
         },
@@ -141,9 +142,10 @@ const Page = () => {
       label: 'Delete Template',
       type: 'POST',
       url: '/api/RemoveAppTemplate',
+      relatedQueryKeys: ['ListAppPackageStorage'],
       data: { ID: 'GUID' },
       confirmText: 'Delete the template "[displayName]"?',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       color: 'danger',
     },
   ]
@@ -161,7 +163,14 @@ const Page = () => {
         apiUrl="/api/ListAppTemplates"
         actions={actions}
         offCanvas={offCanvas}
-        simpleColumns={['displayName', 'description', 'appCount', 'appTypes', 'appNames']}
+        simpleColumns={['displayName', 'description', 'appCount', 'appTypes', 'appNames', 'packageSizeInBytes']}
+        tableFilter={
+          <Card>
+            <CardContent>
+              <CippAppPackageStorageUsage />
+            </CardContent>
+          </Card>
+        }
         queryKey="ListAppTemplates"
         cardButton={
           <Box sx={{ display: 'flex', gap: 1 }}>
@@ -181,5 +190,10 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout usesTenant={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
 export default Page

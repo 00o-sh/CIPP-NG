@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry";
 import { useForm, useWatch } from "react-hook-form";
 import { ApiPostCall } from "../../../../api/ApiCall";
 import { CippFormComponent } from "../../../../components/CippComponents/CippFormComponent";
@@ -16,11 +17,6 @@ import {
   Skeleton,
 } from "@mui/material";
 import { CippPolicyDiffTable } from "../../../../components/CippComponents/CippPolicyDiffTable";
-import {
-  CompareArrows as CompareArrowsIcon,
-  CheckCircle as CheckCircleIcon,
-  Error as ErrorIcon,
-} from "@mui/icons-material";
 import { useEffect, useMemo } from "react";
 import { Grid } from "@mui/system";
 import CippPageCard from "../../../../components/CippCards/CippPageCard";
@@ -299,6 +295,8 @@ const Page = () => {
     return errData?.Results || compareApi.error?.message || "An error occurred";
   }, [compareApi.isError, compareApi.error]);
 
+  const { sourceA: sentA, sourceB: sentB } = compareApi.variables?.data ?? {};
+
   const comparisonRows = useMemo(() => {
     const raw = results?.Results;
     const rows = Array.isArray(raw) ? raw : raw ? [raw] : [];
@@ -322,7 +320,7 @@ const Page = () => {
             <Button
               variant="contained"
               size="large"
-              startIcon={<CompareArrowsIcon />}
+              startIcon={<CippIcons.CompareArrows />}
               onClick={handleCompare}
               disabled={!canCompare || compareApi.isPending}
             >
@@ -342,7 +340,7 @@ const Page = () => {
           )}
 
           {errorMessage && (
-            <Alert severity="error" icon={<ErrorIcon />}>
+            <Alert severity="error" icon={<CippIcons.Error />}>
               {errorMessage}
             </Alert>
           )}
@@ -351,7 +349,7 @@ const Page = () => {
             <Stack spacing={3}>
               <Alert
                 severity={results.identical ? "success" : "warning"}
-                icon={results.identical ? <CheckCircleIcon /> : <CompareArrowsIcon />}
+                icon={results.identical ? <CippIcons.CheckCircle /> : <CippIcons.CompareArrows />}
               >
                 {results.identical
                   ? "Policies are identical - no differences found."
@@ -366,15 +364,18 @@ const Page = () => {
                 <CippPolicyDiffTable rows={comparisonRows} />
               )}
 
+              {/* A template or repo side has no tenant of its own; its GUIDs are looked up in the other side's. */}
               <CippJsonView
                 object={results.sourceAData}
                 type="intune"
+                tenant={sentA?.tenantFilter ?? sentB?.tenantFilter}
                 title={`Source A Settings — ${results.sourceALabel}`}
               />
 
               <CippJsonView
                 object={results.sourceBData}
                 type="intune"
+                tenant={sentB?.tenantFilter ?? sentA?.tenantFilter}
                 title={`Source B Settings — ${results.sourceBLabel}`}
               />
             </Stack>
@@ -385,6 +386,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

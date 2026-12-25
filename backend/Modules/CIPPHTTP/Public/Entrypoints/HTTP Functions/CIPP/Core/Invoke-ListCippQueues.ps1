@@ -24,8 +24,6 @@ function Invoke-ListCippQueues {
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
 
-    Write-LogMessage -headers $Request.Headers -API $Request.Params.CIPPEndpoint -message 'Accessed this API' -Sev 'Debug'
-
     $RawIds = $Request.Query.QueueIds ?? $Request.Body.QueueIds
     $QueueIds = @($RawIds -split ',' | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 
@@ -41,12 +39,47 @@ function Invoke-ListCippQueues {
     foreach ($QueueId in $QueueIds) {
         try {
             $Queue = @(Get-CIPPQueueData -QueueId $QueueId) | Where-Object { $_ } | Select-Object -First 1
-            if ($Queue) { $Queues.Add($Queue) } else { $MissingQueueIds.Add($QueueId) }
+            if ($Queue) {
+                # Live updates arrive per queue id, so the client needs it to place them
+                $Queue.PSObject.Properties.Add([psnoteproperty]::new('QueueId', $QueueId))
+                $Queues.Add($Queue)
+            } else { $MissingQueueIds.Add($QueueId) }
         } catch {
             Write-Information "ListCippQueues: could not read queue $QueueId : $($_.Exception.Message)"
             $MissingQueueIds.Add($QueueId)
         }
     }
+
+    # Craft finds a run only once it has started, a few seconds after its queue entry is written. An entry
+    # written moments ago is a run about to start, not one that aged out: report it queued so a tracker
+    # polling the set it just started does not see it finished.
+    if ($env:CIPPNG -eq 'true' -and $MissingQueueIds.Count -gt 0) {
+        $CippQueue = Get-CippTable -TableName 'CippQueue'
+        $Recent = [DateTimeOffset]::UtcNow.AddMinutes(-5)
+        foreach ($QueueId in @($MissingQueueIds)) {
+            $SafeQueueId = ConvertTo-CIPPODataFilterValue -Value $QueueId -Type String
+            $Entry = @(Get-CIPPAzDataTableEntity @CippQueue -Filter "PartitionKey eq 'CippQueue' and RowKey eq '$SafeQueueId'")[0]
+            if (-not $Entry -or [DateTimeOffset]$Entry.Timestamp -lt $Recent) { continue }
+            $Queues.Add([PSCustomObject]@{
+                    PartitionKey    = 'CippQueue'
+                    RowKey          = $QueueId
+                    QueueId         = $QueueId
+                    Name            = $Entry.Name
+                    Link            = [string]$Entry.Link
+                    Reference       = $Entry.Reference
+                    TotalTasks      = [int]$Entry.TotalTasks
+                    CompletedTasks  = 0
+                    RunningTasks    = 0
+                    FailedTasks     = 0
+                    PercentComplete = 0
+                    Tasks           = @()
+                    Status          = 'Queued'
+                })
+            [void]$MissingQueueIds.Remove($QueueId)
+        }
+    }
+
+    $Queues = @(Select-CippAllowedQueueData -Queues $Queues -User ([string]$Request.Headers.'x-ms-client-principal-name'))
 
     # Task totals across every queue, so the progress bar reflects real work rather than an
     # average of percentages (queues differ wildly in size - a permission scan is a handful of

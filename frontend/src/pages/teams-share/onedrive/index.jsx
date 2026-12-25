@@ -1,16 +1,23 @@
 import { Layout as DashboardLayout } from '../../../layouts/index'
+import { CippIcons } from '../../../utils/icon-registry'
 import { CippTablePage } from '../../../components/CippComponents/CippTablePage.jsx'
-import { PersonAdd, PersonRemove, Settings, Unarchive } from '@mui/icons-material'
 import { useCippReportDB } from '../../../components/CippComponents/CippReportDBControls'
 import { useSettings } from '../../../hooks/use-settings'
 import { usePermissions } from '../../../hooks/use-permissions'
 import { CippEditSitePropertiesForm } from '../../../components/CippComponents/CippEditSitePropertiesForm'
+import {
+  CippAnonymizedReportAlert,
+  useReportAnonymized,
+} from '../../../components/CippComponents/CippAnonymizedReportAlert'
+import { isMultiTenant, tenantScope } from '../../../utils/tenant-selection'
+import { oneDriveCopyConfirmText, oneDriveCopyFields } from '../../../utils/onedrive-copy-fields'
 
 const Page = () => {
   const pageTitle = 'OneDrive'
   const tenantFilter = useSettings().currentTenant
   const { checkPermissions } = usePermissions()
   const canWriteSite = checkPermissions(['Sharepoint.Site.ReadWrite'])
+  const canCopyOneDrive = checkPermissions(['Identity.OneDrive.ReadWrite'])
   const reportDB = useCippReportDB({
     apiUrl: '/api/ListSites?type=OneDriveUsageAccount',
     queryKey: 'ListSites-OneDriveUsageAccount',
@@ -20,12 +27,20 @@ const Page = () => {
     allowToggle: true,
     defaultCached: false,
     allowAllTenantSync: true,
+    serverPagination: true,
+  })
+  const anonymized = useReportAnonymized({
+    url: reportDB.resolvedApiUrl,
+    data: reportDB.resolvedApiData,
+    dataKey: reportDB.apiDataKey,
+    queryKey: reportDB.resolvedQueryKey,
+    fields: ['ownerPrincipalName', 'ownerDisplayName'],
   })
 
   const actions = [
     {
       label: 'Add permissions to OneDrive',
-      icon: <PersonAdd />,
+      icon: <CippIcons.PersonAdd />,
       type: 'POST',
       url: '/api/ExecSharePointPerms',
       data: {
@@ -63,7 +78,7 @@ const Page = () => {
     },
     {
       label: 'Remove permissions from OneDrive',
-      icon: <PersonRemove />,
+      icon: <CippIcons.PersonRemove />,
       type: 'POST',
       url: '/api/ExecSharePointPerms',
       data: {
@@ -103,7 +118,7 @@ const Page = () => {
     {
       label: 'Edit OneDrive Site',
       type: 'POST',
-      icon: <Settings />,
+      icon: <CippIcons.Settings />,
       url: '/api/ExecSetSiteProperties',
       confirmText:
         'Edit OneDrive site properties for [displayName]. Fields are prefilled with the current values.',
@@ -117,7 +132,7 @@ const Page = () => {
         // applies to every selected row.
         const formatRow = (siteRow) => {
           const payload = {
-            tenantFilter: siteRow.Tenant ?? tenantFilter,
+            ...tenantScope(siteRow.Tenant ?? tenantFilter),
             SiteUrl: siteRow.webUrl,
             Title: formData.Title,
             SharingCapability: v(formData.SharingCapability),
@@ -162,9 +177,21 @@ const Page = () => {
       allowResubmit: true,
     },
     {
+      label: 'Copy OneDrive',
+      type: 'POST',
+      icon: <CippIcons.FileCopy />,
+      url: '/api/ExecOneDriveCopyToUser',
+      data: { leaver: 'ownerPrincipalName' },
+      fields: oneDriveCopyFields,
+      confirmText: oneDriveCopyConfirmText,
+      condition: () => canCopyOneDrive && !isMultiTenant(tenantFilter),
+      relatedQueryKeys: ['ListOneDriveCopyToUser*'],
+      multiPost: false,
+    },
+    {
       label: 'Reactivate Archived OneDrive',
       type: 'POST',
-      icon: <Unarchive />,
+      icon: <CippIcons.Unarchive />,
       url: '/api/ExecReactivateSite',
       confirmText:
         'Reactivate the archived OneDrive for [displayName] ([ownerPrincipalName])? ' +
@@ -178,7 +205,7 @@ const Page = () => {
       // request per row.
       customDataformatter: (row) => {
         const formatRow = (siteRow) => ({
-          tenantFilter: siteRow.Tenant ?? tenantFilter,
+          ...tenantScope(siteRow.Tenant ?? tenantFilter),
           SiteUrl: siteRow.webUrl,
           SiteId: siteRow.siteId,
           WebId: siteRow.webId,
@@ -209,16 +236,23 @@ const Page = () => {
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
         apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={actions}
         simpleColumns={simpleColumns}
         dataSourceControls={reportDB.controls}
+        tableFilter={
+          <CippAnonymizedReportAlert show={anonymized}>
+            OneDrive owner names in this report are pseudo-anonymised because Microsoft 365 report
+            anonymization is enabled for this tenant, so actions that use the owner will not work.
+          </CippAnonymizedReportAlert>
+        }
       />
       {reportDB.syncDialog}
     </>
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>
 
 export default Page

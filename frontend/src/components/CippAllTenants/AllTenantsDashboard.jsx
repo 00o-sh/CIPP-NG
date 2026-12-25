@@ -1,16 +1,28 @@
-import { Box, Card, CardContent, CardHeader, Divider, Stack, Typography } from '@mui/material'
+import { useState } from 'react'
+import {
+  Box,
+  ButtonBase,
+  Card,
+  CardContent,
+  CardHeader,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  Stack,
+  Typography,
+} from '@mui/material'
+import { CippIcons } from '../../utils/icon-registry'
 import { Grid } from '@mui/system'
 import Link from 'next/link'
 import { Button } from '@mui/material'
-import {
-  BuildingOffice2Icon,
-  DevicePhoneMobileIcon,
-  EnvelopeIcon,
-  UsersIcon,
-} from '@heroicons/react/24/outline'
 import { getCippError } from '../../utils/get-cipp-error'
 import { CippInfoBar } from '../CippCards/CippInfoBar'
+import { ServiceHealthCard } from '../CippComponents/ServiceHealthCard'
+import { CippDataTable } from '../CippTable/CippDataTable'
 import { useAllTenantsDashboard } from './useAllTenantsDashboard'
+import { useMultiTenantScope } from '../../hooks/use-multi-tenant-scope'
 import {
   AllTenantsBandHeading,
   AllTenantsBarList,
@@ -52,15 +64,18 @@ const DashboardCard = ({ title, subheader, api, children, action }) => {
 }
 
 export const AllTenantsDashboard = () => {
+  const scope = useMultiTenantScope()
   const {
     tenantCount,
     tenants,
+    canReadLogs,
     alignmentApi,
     failedTestsApi,
     domainsApi,
     countsApi,
     logsApi,
     secureScoreApi,
+    organizationApi,
     delegation,
     alignment,
     tests,
@@ -68,8 +83,10 @@ export const AllTenantsDashboard = () => {
     cache,
     logs,
     secureScore,
+    identitySource,
     attention,
   } = useAllTenantsDashboard()
+  const [identitySourceOpen, setIdentitySourceOpen] = useState(false)
 
   // Four items exactly — CippInfoBar lays out md:3 across and its divider rules target the 3rd and
   // 4th cells. Each tile links to the list page behind its number.
@@ -83,7 +100,7 @@ export const AllTenantsDashboard = () => {
     {
       name: 'Tenants',
       data: tenantCount.toLocaleString(),
-      icon: <BuildingOffice2Icon />,
+      icon: <CippIcons.BuildingOffice2Icon />,
       toolTip: 'Tenants under management. Select to open the tenant list.',
       link: '/tenant/administration/tenants',
     },
@@ -92,11 +109,11 @@ export const AllTenantsDashboard = () => {
       data: item.value.toLocaleString(),
       icon:
         item.label === 'Users' ? (
-          <UsersIcon />
+          <CippIcons.UsersIcon />
         ) : item.label === 'Mailboxes' ? (
-          <EnvelopeIcon />
+          <CippIcons.EnvelopeIcon />
         ) : (
-          <DevicePhoneMobileIcon />
+          <CippIcons.DevicePhoneMobileIcon />
         ),
       toolTip: `${item.average.toLocaleString()} per tenant on average. Select to open the list.`,
       link: scaleLinks[item.label],
@@ -159,7 +176,7 @@ export const AllTenantsDashboard = () => {
                 }}>
                 <Box>
                   <Typography variant="h4" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {secureScore.average}%
+                    {secureScore.average.toFixed(2)}%
                   </Typography>
                   <Typography variant="caption" sx={{
                     color: "text.disabled"
@@ -227,7 +244,7 @@ export const AllTenantsDashboard = () => {
                           fontVariantNumeric: 'tabular-nums',
                         }}
                       >
-                        {secureScore.best?.percent}%
+                        {secureScore.best?.percent?.toFixed(2)}%
                       </Typography>
                     </Box>
                     <Box sx={{ minWidth: 0, textAlign: 'right' }}>
@@ -246,7 +263,7 @@ export const AllTenantsDashboard = () => {
                           fontVariantNumeric: 'tabular-nums',
                         }}
                       >
-                        {secureScore.worst?.percent}%
+                        {secureScore.worst?.percent?.toFixed(2)}%
                       </Typography>
                     </Box>
                   </Stack>
@@ -274,7 +291,7 @@ export const AllTenantsDashboard = () => {
                 </Button>
               }
             >
-              <Stack direction="row" spacing={4} sx={{ mb: 2 }}>
+              <Stack direction="row" useFlexGap spacing={4} sx={{ mb: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                 <Box>
                   <Typography
                     variant="h4"
@@ -293,7 +310,56 @@ export const AllTenantsDashboard = () => {
                     an identity check
                   </Typography>
                 </Box>
+                {organizationApi.isSuccess && tenants.isSuccess && !countsApi.isLoading && (
+                  <>
+                    <ButtonBase
+                      onClick={() => setIdentitySourceOpen(true)}
+                      aria-label={`${identitySource.hybrid} hybrid tenants. Show hybrid and cloud only tenants`}
+                      sx={{ display: 'block', textAlign: 'left', borderRadius: 1 }}
+                    >
+                      <Typography variant="h4" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {identitySource.hybrid}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{ color: 'text.secondary', textDecoration: 'underline' }}
+                      >
+                        hybrid
+                        <br />
+                        tenants
+                      </Typography>
+                    </ButtonBase>
+                    <Box>
+                      <Typography variant="h4" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {identitySource.cloudOnly}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                        cloud only
+                        <br />
+                        tenants
+                      </Typography>
+                    </Box>
+                  </>
+                )}
               </Stack>
+              {organizationApi.isError && (
+                <Typography
+                  variant="caption"
+                  sx={{ color: 'text.secondary', display: 'block', mt: -1, mb: 2 }}
+                >
+                  Hybrid and cloud only counts could not be loaded.
+                </Typography>
+              )}
+              {!countsApi.isLoading && identitySource.stale > 0 && (
+                <Typography
+                  variant="caption"
+                  sx={{ color: severityColor('warning'), display: 'block', mt: -1, mb: 2 }}
+                >
+                  {identitySource.stale} hybrid{' '}
+                  {identitySource.stale === 1 ? 'tenant has' : 'tenants have'} a directory or
+                  password sync over 24 hours behind
+                </Typography>
+              )}
               {tests.identityRows.length > 0 ? (
                 <Stack spacing={0.5}>
                   <Typography variant="overline" sx={{
@@ -367,7 +433,7 @@ export const AllTenantsDashboard = () => {
               subheader="Tenants bucketed by combined alignment score"
               api={alignmentApi}
               action={
-                <Button component={Link} href="/tenant/standards/alignment" size="small">
+                <Button component={Link} href={alignment.path} size="small">
                   View
                 </Button>
               }
@@ -447,17 +513,25 @@ export const AllTenantsDashboard = () => {
           description="What is broken, expiring, or stuck right now"
         />
 
+        {/* Outages first: a Microsoft incident explains the errors and failed checks below it.
+            AllTenants reads the nightly cache, each issue once with the tenants it reached. */}
+        <Box sx={{ mb: 2 }}>
+          <ServiceHealthCard tenantFilter={scope} />
+        </Box>
+
         <Grid container spacing={2} sx={{ mb: 2 }}>
-          <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-            <AllTenantsStatTile
-              isFetching={logsApi.isLoading}
-              severity={logs.tenantCount ? 'critical' : 'ok'}
-              value={logs.tenantCount}
-              label="Tenants logging errors today"
-              meta={`${logs.total} entries · Error or Critical`}
-              link="/cipp/logs"
-            />
-          </Grid>
+          {canReadLogs && (
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <AllTenantsStatTile
+                isFetching={logsApi.isLoading}
+                severity={logs.tenantCount ? 'critical' : 'ok'}
+                value={logs.tenantCount}
+                label="Tenants logging errors today"
+                meta={`${logs.total} entries · Error or Critical`}
+                link="/cipp/logs"
+              />
+            </Grid>
+          )}
           <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
             <AllTenantsStatTile
               isFetching={tenants.isLoading}
@@ -485,7 +559,7 @@ export const AllTenantsDashboard = () => {
               value={alignment.pendingDeviations}
               label="Standards deviations awaiting approval"
               meta={`${alignment.pendingTenantCount} tenants`}
-              link="/tenant/standards/alignment"
+              link={alignment.path}
             />
           </Grid>
         </Grid>
@@ -495,7 +569,7 @@ export const AllTenantsDashboard = () => {
             <DashboardCard
               title="Tenants needing attention"
               subheader="Delegation state and error activity, worst first"
-              api={[tenants, logsApi]}
+              api={canReadLogs ? [tenants, logsApi] : tenants}
             >
               <AllTenantsRowList
                 rows={attention.rows}
@@ -640,7 +714,7 @@ export const AllTenantsDashboard = () => {
                   <AllTenantsCacheList
                     rows={cache.staleTenants}
                     isFetching={countsApi.isLoading || tenants.isLoading}
-                    emptyText="Every tenant was cached within the last 30 hours."
+                    emptyText="Every tenant was cached within the last 48 hours."
                   />
                 </Grid>
               </Grid>
@@ -648,6 +722,49 @@ export const AllTenantsDashboard = () => {
           </Grid>
         </Grid>
       </Box>
+      <Dialog
+        open={identitySourceOpen}
+        onClose={() => setIdentitySourceOpen(false)}
+        fullWidth
+        maxWidth="lg"
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <IconButton onClick={() => setIdentitySourceOpen(false)} aria-label="Close">
+            <CippIcons.Close />
+          </IconButton>
+          Hybrid and cloud only tenants
+        </DialogTitle>
+        <DialogContent sx={{ p: 0 }}>
+          <CippDataTable
+            title="Identities by tenant"
+            noCard={false}
+            isInDialog
+            queryKey={`AllTenantsDashboard-Organization-${scope}-table`}
+            data={identitySource.rows}
+            isFetching={organizationApi.isFetching || countsApi.isFetching}
+            refreshFunction={() => {
+              organizationApi.refetch()
+              countsApi.refetch()
+            }}
+            simpleColumns={[
+              'TenantName',
+              'Tenant',
+              'Identities',
+              'lastSyncDateTime',
+              'lastPasswordSyncDateTime',
+              'SyncStatus',
+            ]}
+            defaultSorting={[{ id: 'Identities', desc: true }]}
+            actions={[
+              {
+                label: 'View Entra Connect report',
+                link: '/identity/reports/azure-ad-connect-report?tenantFilter=[Tenant]',
+                icon: <CippIcons.EyeIcon />,
+              },
+            ]}
+          />
+        </DialogContent>
+      </Dialog>
     </Stack>
   );
 }

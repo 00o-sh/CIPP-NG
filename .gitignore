@@ -24,9 +24,11 @@ _cache/
 build/.devmodules/
 # Local dev: writable .psd1 copies the container rewrites instead of the tracked manifests
 build/.devmanifests/
-# Local dev: exported Proxyman CA + combined trust bundle for the docker-compose-proxyman.yml overlay (machine-local)
+# Local dev: exported Proxyman CA + combined trust bundle (machine-local); build/.env
+# activates the optional CA mounts in the compose files. All written by Export-ProxymanCert.ps1.
 build/config/proxyman-ca.pem
 build/config/proxyman-ca-bundle.pem
+build/.env
 # Build-generated Get-Help cache (build-function-parameters.ps1)
 backend/Config/function-parameters.json*
 localfiles/
@@ -34,8 +36,10 @@ localfiles/
 graphify-out/
 graphify/
 .claude/
-CLAUDE.md
-AGENTS.md
+CLAUDE.local.md
+# Written by next dev
+frontend/AGENTS.md
+frontend/CLAUDE.md
 
 # Static copy of the generated OpenAPI spec, written by build-openapi.ps1 so the
 # in-app Swagger UI can read it without going through the API. Generated, not authored.

@@ -1,7 +1,10 @@
-import { Book, DeleteForever } from "@mui/icons-material";
+
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippReusableSettingsDeployDrawer } from "../../../../components/CippComponents/CippReusableSettingsDeployDrawer.jsx";
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "./tabOptions.json";
 import { useSettings } from "../../../../hooks/use-settings";
 import CippJsonView from "../../../../components/CippFormPages/CippJSONView";
 import { Stack } from "@mui/system";
@@ -17,9 +20,9 @@ const Page = () => {
     syncTitle: "Sync Reusable Settings Report",
     allowToggle: true,
     defaultCached: false,
+    serverPagination: true,
   });
   const isAllTenants = reportDB.isAllTenants;
-
 
   const actions = [
     {
@@ -33,7 +36,7 @@ const Page = () => {
       label: "Delete Reusable Setting",
       type: "POST",
       url: "/api/RemoveIntuneReusableSetting",
-      icon: <DeleteForever />,
+      icon: <CippIcons.Delete />,
       color: "error",
       data: {
         ID: "id",
@@ -46,7 +49,7 @@ const Page = () => {
       label: "Create Template from Setting",
       type: "POST",
       url: "/api/AddIntuneReusableSettingTemplate",
-      icon: <Book />,
+      icon: <CippIcons.Book />,
       data: {
         displayName: "displayName",
         description: "description",
@@ -83,6 +86,8 @@ const Page = () => {
         }
         dataSourceControls={reportDB.controls}
         apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={actions}
         offCanvas={offCanvas}
@@ -93,6 +98,12 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
+;
 
 export default Page;

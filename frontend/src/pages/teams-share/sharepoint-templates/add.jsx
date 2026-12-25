@@ -1,9 +1,9 @@
 import { useEffect } from "react";
+import { CippIcons } from "../../../utils/icon-registry";
 import { useRouter } from "next/router";
 import { useForm, useWatch } from "react-hook-form";
 import { Box, Button, Container, IconButton, Stack, Tooltip, Typography } from "@mui/material";
 import { Grid } from "@mui/system";
-import { ArrowBack, InfoOutlined, Save } from "@mui/icons-material";
 import { Layout as DashboardLayout } from "../../../layouts/index";
 import { ApiGetCall, ApiPostCall } from "../../../api/ApiCall";
 import { CippHead } from "../../../components/CippComponents/CippHead";
@@ -89,6 +89,15 @@ const Page = () => {
         ...site,
         siteType: normalizeSiteType(site.siteType),
         language: getSiteLanguageOption(site.language),
+        libraries: Array.isArray(site.libraries) ? site.libraries : [],
+        channels: (Array.isArray(site.channels) ? site.channels : []).map((channel) => ({
+          ...channel,
+          membershipType: ["standard", "private", "shared"].includes(channel?.membershipType)
+            ? channel.membershipType
+            : "standard",
+          layoutType: channel?.layoutType === "chat" ? "chat" : "post",
+        })),
+        folders: Array.isArray(site.folders) ? site.folders : [],
       })),
     });
     formControl.trigger();
@@ -123,7 +132,7 @@ const Page = () => {
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
               <Button
                 color="inherit"
-                startIcon={<ArrowBack />}
+                startIcon={<CippIcons.ArrowBack />}
                 onClick={() => router.push("/teams-share/sharepoint-templates")}
               >
                 Back
@@ -146,7 +155,7 @@ const Page = () => {
                     }}>
                       <Button
                         variant="contained"
-                        startIcon={<Save />}
+                        startIcon={<CippIcons.Save />}
                         onClick={formControl.handleSubmit(handleSubmit)}
                         disabled={
                           isLoadingTemplate ||
@@ -172,7 +181,7 @@ const Page = () => {
                             aria-label="What needs fixing before save"
                             sx={{ color: "error.main" }}
                           >
-                            <InfoOutlined fontSize="small" />
+                            <CippIcons.InfoOutlined fontSize="small" />
                           </IconButton>
                         </Tooltip>
                       )}
@@ -199,7 +208,7 @@ const Page = () => {
                       label="Skip if exists"
                       name="skipIfExists"
                       formControl={formControl}
-                      helperText="If a site or team with the same name already exists in the tenant, leave it untouched: no libraries or permissions are applied to it."
+                      helperText="If a site or team with the same name already exists in the tenant, leave it untouched: no channels, libraries, folders, or permissions are applied to it."
                     />
                   </Stack>
                 </CippButtonCard>
@@ -227,6 +236,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

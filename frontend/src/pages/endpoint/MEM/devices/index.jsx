@@ -1,4 +1,5 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
 import { CippApiDialog } from '../../../../components/CippComponents/CippApiDialog.jsx'
 import { getIntuneDeviceActions } from '../../../../components/CippComponents/CippIntuneDeviceActions.jsx'
@@ -6,11 +7,13 @@ import { useSettings } from '../../../../hooks/use-settings'
 import { useDialog } from '../../../../hooks/use-dialog.js'
 import { Button } from '@mui/material'
 import { Stack } from '@mui/system'
-import { Sync } from '@mui/icons-material'
+import { isMultiTenant } from '../../../../utils/tenant-selection'
+import { useTenantLabel } from '../../../../hooks/use-tenant-label'
 
 const Page = () => {
   const pageTitle = 'Devices'
   const tenantFilter = useSettings().currentTenant
+  const tenantLabel = useTenantLabel(tenantFilter)
   const depSyncDialog = useDialog()
 
   const actions = getIntuneDeviceActions({ tenantFilter })
@@ -32,6 +35,37 @@ const Page = () => {
     'managedDeviceOwnerType',
     'deviceEnrollmentType',
     'joinType',
+    'lastSyncDateTime',
+    'serialNumber',
+    'isEncrypted',
+  ]
+
+  const filters = [
+    {
+      filterName: 'Non-compliant',
+      value: [{ id: 'complianceState', value: 'noncompliant' }],
+      type: 'column',
+    },
+    ...['Windows', 'macOS', 'iOS', 'Android'].map((os) => ({
+      filterName: os,
+      value: [{ id: 'operatingSystem', value: os, filterFn: 'equals' }],
+      type: 'column',
+    })),
+    {
+      filterName: 'Corporate Owned',
+      value: [{ id: 'managedDeviceOwnerType', value: 'company', filterFn: 'equals' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Personally Owned',
+      value: [{ id: 'managedDeviceOwnerType', value: 'personal', filterFn: 'equals' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Not Encrypted',
+      value: [{ id: 'isEncrypted', value: 'No' }],
+      type: 'column',
+    },
   ]
 
   return (
@@ -48,17 +82,18 @@ const Page = () => {
         offCanvas={offCanvas}
         rowOpen={{
           link:
-            tenantFilter === 'AllTenants'
+            isMultiTenant(tenantFilter)
               ? '/endpoint/MEM/devices/device?deviceId=[id]&tenantFilter=[Tenant]'
               : `/endpoint/MEM/devices/device?deviceId=[id]&tenantFilter=${tenantFilter}`,
           condition: (row) => Boolean(row?.id),
         }}
         simpleColumns={simpleColumns}
+        filters={filters}
         cardButton={
           <Stack direction="row" spacing={1} sx={{
             alignItems: "center"
           }}>
-            <Button onClick={depSyncDialog.handleOpen} startIcon={<Sync />}>
+            <Button onClick={depSyncDialog.handleOpen} startIcon={<CippIcons.Sync />}>
               Sync DEP
             </Button>
           </Stack>
@@ -71,13 +106,13 @@ const Page = () => {
           type: 'POST',
           url: '/api/ExecSyncDEP',
           data: {},
-          confirmText: `Are you sure you want to sync Apple Device Enrollment Program (DEP) tokens? This will sync all DEP tokens for ${tenantFilter}. This may take several minutes to complete in the background, and can only be done every 15 minutes.`,
+          confirmText: `Are you sure you want to sync Apple Device Enrollment Program (DEP) tokens? This will sync all DEP tokens for ${tenantLabel}. This may take several minutes to complete in the background, and can only be done every 15 minutes.`,
         }}
       />
     </>
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>
 
 export default Page

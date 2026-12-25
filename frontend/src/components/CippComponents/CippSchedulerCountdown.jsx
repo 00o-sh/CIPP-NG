@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { Avatar, Box, Card, Chip, Divider, Skeleton, Typography } from '@mui/material'
-import { AccessTime } from '@mui/icons-material'
 import { ApiGetCallWithPagination } from '../../api/ApiCall'
 import { useSettings } from '../../hooks/use-settings'
 import { parseCippDate } from '../../utils/parse-cipp-date'
+import { tenantScope } from '../../utils/tenant-selection'
 
 // Scheduled tasks are picked up by Start-UserTasksOrchestrator, which runs on the fixed cron
 // `0 */15 * * * *` (backend/Config/CIPPTimers.json). Every IANA UTC offset is a whole multiple of
@@ -103,6 +104,10 @@ const subscribeToClock = (listener) => {
 const getClockSnapshot = () => Math.floor(Date.now() / 1000)
 const getServerClockSnapshot = () => null
 
+/** The wall clock in whole epoch seconds, re-rendering once a second. Null during prerender. */
+export const useWallClock = () =>
+  useSyncExternalStore(subscribeToClock, getClockSnapshot, getServerClockSnapshot)
+
 /**
  * Live countdown to the next scheduler pass, for the CippTablePage `tableFilter` slot on the
  * Scheduled Tasks page.
@@ -121,11 +126,11 @@ const getServerClockSnapshot = () => null
  *                            screen, so it tracks the Show System Jobs toggle.
  */
 export const CippSchedulerCountdown = ({ apiUrl, queryKey }) => {
-  const clock = useSyncExternalStore(subscribeToClock, getClockSnapshot, getServerClockSnapshot)
+  const clock = useWallClock()
   const tenant = useSettings().currentTenant
   const tasks = ApiGetCallWithPagination({
     url: apiUrl,
-    data: { tenantFilter: tenant },
+    data: { ...tenantScope(tenant) },
     queryKey,
     waiting: Boolean(apiUrl && queryKey),
   })
@@ -165,7 +170,7 @@ export const CippSchedulerCountdown = ({ apiUrl, queryKey }) => {
             flexShrink: 0,
           }}
         >
-          <AccessTime sx={{ fontSize: { xs: 20, md: 22 }, color: 'inherit' }} />
+          <CippIcons.AccessTime sx={{ fontSize: { xs: 20, md: 22 }, color: 'inherit' }} />
         </Avatar>
 
         <Box sx={{ minWidth: 0 }}>

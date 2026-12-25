@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { differenceInDays } from 'date-fns'
 import {
   Box,
@@ -23,14 +24,6 @@ import {
   Typography,
 } from '@mui/material'
 import { Grid } from '@mui/system'
-import {
-  Add,
-  Check,
-  Clear,
-  Search,
-  ViewList,
-  ViewModule,
-} from '@mui/icons-material'
 import { CippAutoComplete } from '../CippComponents/CippAutocomplete'
 
 const impactColors = {
@@ -54,9 +47,15 @@ const extractTagFramework = (tag) => {
   if (tag.startsWith('CISA ')) return 'CISA'
   if (tag.startsWith('EIDSCA.')) return 'EIDSCA'
   if (tag.startsWith('Essential 8')) return 'Essential 8'
+  if (tag.startsWith('ASD Blueprint')) return 'ASD Blueprint'
   if (tag.startsWith('NIST CSF')) {
     const versionMatch = tag.match(/NIST CSF (\d+\.\d+)/)
     return versionMatch ? `NIST CSF ${versionMatch[1]}` : 'NIST CSF'
+  }
+  if (tag.startsWith('NIST SP 800-171')) return 'NIST SP 800-171'
+  if (tag.startsWith('CMMC ')) {
+    const levelMatch = tag.match(/\.L(\d)-/)
+    return levelMatch ? `CMMC Level ${levelMatch[1]}` : 'CMMC'
   }
   if (tag.startsWith('exo_')) return 'Secure Score - Exchange'
   if (tag.startsWith('mdo_')) return 'Secure Score - Defender'
@@ -65,11 +64,24 @@ const extractTagFramework = (tag) => {
   return null
 }
 
+// A 'FedRAMP A-D (KSI-...)' tag counts for every certification class in its range.
+const fedrampClasses = ['A', 'B', 'C', 'D']
+const extractTagFrameworks = (tag) => {
+  const classRange = tag.match(/^FedRAMP ([A-D])-([A-D]) /)
+  if (classRange) {
+    return fedrampClasses
+      .slice(fedrampClasses.indexOf(classRange[1]), fedrampClasses.indexOf(classRange[2]) + 1)
+      .map((certificationClass) => `FedRAMP Class ${certificationClass}`)
+  }
+  const framework = extractTagFramework(tag)
+  return framework ? [framework] : []
+}
+
 // One sort control instead of separate field + direction dropdowns: each option
 // carries its natural reading order.
 const sortOptions = [
-  { label: 'Name (A-Z)', value: 'label-asc' },
   { label: 'Newest first', value: 'addedDate-desc' },
+  { label: 'Name (A-Z)', value: 'label-asc' },
   { label: 'Category', value: 'category-asc' },
   { label: 'Impact (High-Low)', value: 'impact-desc' },
 ]
@@ -144,8 +156,9 @@ export const CippBaselineStandardDialog = ({
           recommendedBySet.add(source)
         }
         for (const tag of standard.tag ?? []) {
-          const framework = extractTagFramework(tag)
-          if (framework) tagFrameworkSet.add(framework)
+          for (const framework of extractTagFrameworks(tag)) {
+            tagFrameworkSet.add(framework)
+          }
         }
       }
       const impactOrder = ['Low Impact', 'Medium Impact', 'High Impact']
@@ -193,10 +206,11 @@ export const CippBaselineStandardDialog = ({
       )
     const matchesTagFramework =
       selectedTagFrameworks.length === 0 ||
-      (standard.tag ?? []).some((tag) => {
-        const framework = extractTagFramework(tag)
-        return framework && selectedTagFrameworks.includes(framework)
-      })
+      (standard.tag ?? []).some((tag) =>
+        extractTagFrameworks(tag).some((framework) =>
+          selectedTagFrameworks.includes(framework)
+        )
+      )
     const isSelected = instanceCountOf(standard) > 0
     const matchesStatusFilter =
       statusFilter === 'all' ||
@@ -277,7 +291,7 @@ export const CippBaselineStandardDialog = ({
         fullWidth
         size="small"
         variant={isSelected ? 'contained' : 'outlined'}
-        startIcon={isSelected && !standard.multiple ? <Check /> : <Add />}
+        startIcon={isSelected && !standard.multiple ? <CippIcons.Check /> : <CippIcons.Add />}
         onClick={() => onToggle(standard.name)}
       >
         {standard.multiple
@@ -308,7 +322,7 @@ export const CippBaselineStandardDialog = ({
                 slotProps={{
                   input: {
                     startAdornment: (
-                      <Search sx={{ mr: 1, color: 'text.secondary' }} />
+                      <CippIcons.Search sx={{ mr: 1, color: 'text.secondary' }} />
                     ),
                   }
                 }}
@@ -408,7 +422,7 @@ export const CippBaselineStandardDialog = ({
               {hasActiveFilters && (
                 <Button
                   size="small"
-                  startIcon={<Clear />}
+                  startIcon={<CippIcons.Clear />}
                   onClick={clearAllFilters}
                 >
                   Clear filters
@@ -459,12 +473,12 @@ export const CippBaselineStandardDialog = ({
               >
                 <ToggleButton value="card" aria-label="card view">
                   <Tooltip title="Card view">
-                    <ViewModule fontSize="small" />
+                    <CippIcons.ViewModule fontSize="small" />
                   </Tooltip>
                 </ToggleButton>
                 <ToggleButton value="list" aria-label="list view">
                   <Tooltip title="List view">
-                    <ViewList fontSize="small" />
+                    <CippIcons.ViewList fontSize="small" />
                   </Tooltip>
                 </ToggleButton>
               </ToggleButtonGroup>

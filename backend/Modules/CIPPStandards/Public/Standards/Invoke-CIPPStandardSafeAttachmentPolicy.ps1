@@ -14,12 +14,11 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
             Defender Standards
         TAG
             "CIS M365 5.0 (2.1.4)"
-            "mdo_safedocuments"
-            "mdo_commonattachmentsfilter"
             "mdo_safeattachmentpolicy"
             "NIST CSF 2.0 (DE.CM-09)"
-            "ORCA158"
             "ORCA227"
+            "ORCA124"
+            "mdo_safeattachments"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.SafeAttachmentPolicy.name","label":"Policy Name","required":true,"defaultValue":"CIPP Default Safe Attachment Policy"}
             {"type":"select","multiple":false,"label":"Safe Attachment Action","name":"standards.SafeAttachmentPolicy.SafeAttachmentAction","options":[{"label":"Allow","value":"Allow"},{"label":"Block","value":"Block"},{"label":"DynamicDelivery","value":"DynamicDelivery"}]}
@@ -59,6 +58,10 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
         return $true
     } #tenant lacks Microsoft Defender for Office 365 — Test-CIPPStandardLicense logs and sets LicenseAvailable=false.
 
+    foreach ($Field in @('SafeAttachmentAction', 'QuarantineTag')) {
+        if ($null -ne $Settings.$Field.value) { $Settings.$Field = $Settings.$Field.value }
+    }
+
     # Cache all Safe Attachment Policies to avoid duplicate API calls
     try {
         $AllSafeAttachmentPolicies = New-ExoRequest -tenantid $Tenant -cmdlet 'Get-SafeAttachmentPolicy'
@@ -78,7 +81,7 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
 
     # Use custom name if provided, otherwise use default for backward compatibility
     $PolicyName = if ($Settings.name) { $Settings.name } else { 'CIPP Default Safe Attachment Policy' }
-    $PolicyList = @($PolicyName, 'CIPP Default Safe Attachment Policy', 'Default Safe Attachment Policy')
+    $PolicyList = if ($PolicyName -eq 'CIPP Default Safe Attachment Policy') { @($PolicyName, 'Default Safe Attachment Policy') } else { @($PolicyName) }
     $ExistingPolicy = $AllSafeAttachmentPolicies | Where-Object -Property Name -In $PolicyList | Select-Object -First 1
     if ($null -eq $ExistingPolicy.Name) {
         # No existing policy - use the configured/default name
@@ -89,7 +92,7 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
     }
     # Derive rule name from policy name, but check for old names for backward compatibility
     $DesiredRuleName = "$PolicyName Rule"
-    $RuleList = @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy')
+    $RuleList = if ($PolicyList.Count -gt 1) { @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy') } else { @($DesiredRuleName) }
     $ExistingRule = $AllSafeAttachmentRule | Where-Object -Property Name -In $RuleList | Select-Object -First 1
     if ($null -eq $ExistingRule.Name) {
         # No existing rule - use the derived name
@@ -114,12 +117,13 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
 
     $RuleState = $AllSafeAttachmentRule |
         Where-Object -Property Name -EQ $RuleName |
-        Select-Object Name, SafeAttachmentPolicy, Priority, RecipientDomainIs
+        Select-Object Name, SafeAttachmentPolicy, Priority, RecipientDomainIs, SentTo, SentToMemberOf
 
     $RuleStateIsCorrect = ($RuleState.Name -eq $RuleName) -and
     ($RuleState.SafeAttachmentPolicy -eq $PolicyName) -and
     ($RuleState.Priority -eq 0) -and
-    (!(Compare-Object -ReferenceObject $RuleState.RecipientDomainIs -DifferenceObject $AcceptedDomains.Name))
+    (!(Compare-Object -ReferenceObject $RuleState.RecipientDomainIs -DifferenceObject $AcceptedDomains.Name)) -and
+    (-not $RuleState.SentTo) -and (-not $RuleState.SentToMemberOf)
 
     if ($Settings.remediate -eq $true) {
 
@@ -163,11 +167,19 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
                 $cmdParams.Add('SafeAttachmentPolicy', $PolicyName)
             }
 
+            # A user or group inclusion ANDs with the domain list and narrows the policy to those recipients.
+            $ClearedInclusions = @(foreach ($Scope in 'SentTo', 'SentToMemberOf') {
+                    if ($RuleState.$Scope) { $cmdParams[$Scope] = $null; "${Scope}: $($RuleState.$Scope -join ', ')" }
+                })
+
             if ($RuleState.Name -eq $RuleName) {
                 try {
                     $cmdParams.Add('Identity', $RuleName)
                     New-ExoRequest -tenantid $Tenant -cmdlet 'Set-SafeAttachmentRule' -cmdParams $cmdParams -UseSystemMailbox $true
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Updated Safe Attachment rule $RuleName." -sev Info
+                    if ($ClearedInclusions) {
+                        Write-LogMessage -API 'Standards' -tenant $Tenant -message "Removed the user and group inclusions from rule '$RuleName' so its policy applies to every accepted domain. Removed $($ClearedInclusions -join '; ')" -sev Info
+                    }
                 } catch {
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to update Safe Attachment rule $RuleName." -sev Error -LogData $_
                 }
@@ -194,7 +206,6 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
     }
 
     if ($Settings.report -eq $true) {
-        Add-CIPPBPAField -FieldName 'SafeAttachmentPolicy' -FieldValue $StateIsCorrect -StoreAs bool -Tenant $tenant
 
         $CurrentValue = @{
             name            = $CurrentState.Name

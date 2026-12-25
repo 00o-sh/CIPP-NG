@@ -95,8 +95,12 @@ $CastTypes = @{
     'single'         = @{ type = 'number' }
     'float'          = @{ type = 'number' }
     'string'         = @{ type = 'string' }
-    'datetime'       = @{ type = 'string'; format = 'date-time' }
-    'guid'           = @{ type = 'string'; format = 'uuid' }
+    # [ordered] so the two-key leaf serialises in a fixed order. A plain @{} enumerates
+    # in bucket order, which .NET derives from per-process randomised string hashes, so
+    # ConvertTo-JsonSchema would emit type/format in a coin-flip order that differs between
+    # processes - spurious spec drift and a flaky -Check once any date-time field exists.
+    'datetime'       = [ordered]@{ type = 'string'; format = 'date-time' }
+    'guid'           = [ordered]@{ type = 'string'; format = 'uuid' }
     'timespan'       = @{ type = 'string' }
     'version'        = @{ type = 'string' }
     'semver'         = @{ type = 'string' }
@@ -386,7 +390,10 @@ function Get-RequestAliasMap {
             param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst]
         }, $true)
 
-    for ($Pass = 0; $Pass -lt 5; $Pass++) {
+    # Looking through `$x = $Request.Body | Select-Object ...` only fills names left unbound once
+    # the direct bindings settle, so a variable assigned both ways keeps its direct binding.
+    $ThroughPipelines = $false
+    for ($Pass = 0; $Pass -lt 10; $Pass++) {
         $Changed = $false
 
         foreach ($Assignment in $Assignments) {
@@ -394,7 +401,7 @@ function Get-RequestAliasMap {
             $Name = $Assignment.Left.VariablePath.UserPath
             if ($Aliases.ContainsKey($Name)) { continue }
 
-            $Right = Get-UnwrappedAst -Ast $Assignment.Right
+            $Right = if ($ThroughPipelines) { Get-PipelineSourceAst -Ast $Assignment.Right } else { Get-UnwrappedAst -Ast $Assignment.Right }
             # `$x = $Request.Body.a ?? $Request.Body.b` binds to the first operand;
             # both operands are still recorded as accesses in their own right.
             if ($Right -is [System.Management.Automation.Language.BinaryExpressionAst] -and
@@ -431,7 +438,10 @@ function Get-RequestAliasMap {
             $Changed = $true
         }
 
-        if (-not $Changed) { break }
+        if (-not $Changed) {
+            if ($ThroughPipelines) { break }
+            $ThroughPipelines = $true
+        }
     }
 
     return $Aliases
@@ -445,6 +455,25 @@ function Get-UsageSchemaHint {
     # Returns $null when the context says nothing, which is the common case and
     # correctly leaves the field as the default string.
     param($Node)
+
+    # [System.Convert]::ToBoolean($Request.Query.X ?? $false): the flag may sit behind `??` defaults
+    $Argument = $Node
+    $Call = $Node.Parent
+    while ($Call -is [System.Management.Automation.Language.ParenExpressionAst] -or
+        $Call -is [System.Management.Automation.Language.CommandExpressionAst] -or
+        ($Call -is [System.Management.Automation.Language.PipelineAst] -and $Call.PipelineElements.Count -eq 1) -or
+        ($Call -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+        $Call.Operator -eq [System.Management.Automation.Language.TokenKind]::QuestionQuestion)) {
+        $Argument = $Call
+        $Call = $Call.Parent
+    }
+    if ($Call -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+        $Call.Static -and $Call.Member.Value -eq 'ToBoolean' -and
+        $Call.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
+        $Call.Expression.TypeName.Name -match '^(System\.)?Convert$' -and
+        [object]::ReferenceEquals($Call.Arguments[0], $Argument)) {
+        return @{ Schema = @{ type = 'boolean' } }
+    }
 
     $Parent = $Node.Parent
     # a parenthesised access still has the surrounding context one level up
@@ -570,7 +599,9 @@ function Get-EnclosingStatementLine {
 function Initialize-SchemaNode {
     return [pscustomobject]@{
         Children    = [ordered]@{}
-        Schemas     = [System.Collections.Generic.List[hashtable]]::new()
+        # IDictionary, not hashtable: a List[hashtable] converts an [ordered] cast schema
+        # into a plain hashtable on Add and its type/format key order becomes random.
+        Schemas     = [System.Collections.Generic.List[System.Collections.IDictionary]]::new()
         Observed    = [System.Collections.Generic.List[string]]::new()
         Enum        = $null
         IsArray     = $false
@@ -884,7 +915,7 @@ function Add-DownstreamAccess {
 
     if ($Depth -le 0) { return }
 
-    foreach ($Command in $FunctionAst.FindAll({
+    $Calls = foreach ($Command in $FunctionAst.FindAll({
                 param($n) $n -is [System.Management.Automation.Language.CommandAst]
             }, $true)) {
 
@@ -902,49 +933,84 @@ function Add-DownstreamAccess {
                 if ($Next -isnot [System.Management.Automation.Language.CommandParameterAst]) { $Argument = $Next }
             }
             if ($null -eq $Argument) { continue }
-
-            $Access = Resolve-AccessPath -Node (Get-PipelineSourceAst -Ast $Argument) -Aliases $Aliases
-            if ($null -eq $Access) { continue }
-
-            $Helper = Get-HelperDefinition -Name $CommandName -Index $Index
-            if ($null -eq $Helper) { continue }
-
-            $ParameterName = Get-BoundParameterName -Written $Element.ParameterName -CalleeAst $Helper.Definition
-            if (-not $ParameterName) { continue }
-
-            # Nearly every endpoint hands a request value to Write-LogMessage and the
-            # Graph helpers, and none of them read fields off it. Whether a helper reads
-            # anything off a given parameter does not depend on the caller, so it is
-            # answered once and reused instead of re-walking those ASTs 640 times.
-            if (-not (Test-HelperReadsParameter -Helper $Helper -ParameterName $ParameterName -Name $CommandName)) { continue }
-
-            $VisitKey = "$CommandName|$ParameterName|$($Access.Section)|$($Access.Segments -join '.')"
-            if ($Visited.ContainsKey($VisitKey)) { continue }
-            $Visited[$VisitKey] = $true
-
-            # inside the callee the parameter stands in for the request path it was
-            # given, so the ordinary extraction runs against it unchanged
-            $Seed = @{
-                $ParameterName = [pscustomobject]@{
-                    Section   = $Access.Section
-                    Segments  = $Access.Segments
-                    ArrayAt   = $Access.ArrayAt
-                    IsElement = $false
-                }
-            }
-            $CalleeAliases = Get-RequestAliasMap -FunctionAst $Helper.Definition -Seed $Seed
-
-            # every endpoint hands request values to Write-LogMessage and the Graph
-            # helpers; only the calls that actually taught us a field are worth naming
-            $Before = $Script:DiscoveredFieldCount
-            Add-MemberAccess -FunctionAst $Helper.Definition -Aliases $CalleeAliases -Trees $Trees `
-                -Comments $Helper.Comments -Touched $null
-            Add-DownstreamAccess -FunctionAst $Helper.Definition -Aliases $CalleeAliases -Trees $Trees `
-                -Index $Index -Depth ($Depth - 1) -Visited $Visited -Followed $Followed
-            $After = $Script:DiscoveredFieldCount
-
-            if ($After -gt $Before -and -not $Followed.Contains($CommandName)) { $Followed.Add($CommandName) }
+            [pscustomobject]@{ CommandName = $CommandName; Written = $Element.ParameterName; Argument = $Argument }
         }
+    }
+
+    # A scheduled task (`Command = @{ value = 'X' }; Parameters = @{ p = $v }`) or a step list
+    # entry (`Cmdlet = 'X'; Parameters = ...`) is a deferred `X -p $v`: Parameters is splatted onto it.
+    $TaskCalls = foreach ($Task in $FunctionAst.FindAll({
+                param($n) $n -is [System.Management.Automation.Language.HashtableAst]
+            }, $true)) {
+
+        $Entries = @{}
+        foreach ($Pair in $Task.KeyValuePairs) {
+            if ($Pair.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                $Entries[$Pair.Item1.Value] = Get-UnwrappedAst -Ast $Pair.Item2
+            }
+        }
+        $CommandNode = $Entries['Command'] ?? $Entries['Cmdlet']
+        $ParameterNode = $Entries['Parameters']
+        if ($ParameterNode -is [System.Management.Automation.Language.ConvertExpressionAst]) { $ParameterNode = $ParameterNode.Child }
+        if ($ParameterNode -isnot [System.Management.Automation.Language.HashtableAst]) { continue }
+
+        if ($CommandNode -is [System.Management.Automation.Language.HashtableAst]) {
+            $CommandNode = Get-UnwrappedAst -Ast @($CommandNode.KeyValuePairs.Where({ $_.Item1.Value -eq 'value' }, 'First'))[0].Item2
+        }
+        if ($CommandNode -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { continue }
+        $CommandName = $CommandNode.Value
+        if (-not $Index.ContainsKey($CommandName)) { continue }
+
+        foreach ($Pair in $ParameterNode.KeyValuePairs) {
+            if ($Pair.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { continue }
+            [pscustomobject]@{ CommandName = $CommandName; Written = $Pair.Item1.Value; Argument = $Pair.Item2 }
+        }
+    }
+
+    foreach ($Call in @(@($Calls) + @($TaskCalls))) {
+        if ($null -eq $Call) { continue }
+        $CommandName = $Call.CommandName
+        $Access = Resolve-AccessPath -Node (Get-PipelineSourceAst -Ast $Call.Argument) -Aliases $Aliases
+        if ($null -eq $Access) { continue }
+
+        $Helper = Get-HelperDefinition -Name $CommandName -Index $Index
+        if ($null -eq $Helper) { continue }
+
+        $ParameterName = Get-BoundParameterName -Written $Call.Written -CalleeAst $Helper.Definition
+        if (-not $ParameterName) { continue }
+
+        # Nearly every endpoint hands a request value to Write-LogMessage and the
+        # Graph helpers, and none of them read fields off it. Whether a helper reads
+        # anything off a given parameter does not depend on the caller, so it is
+        # answered once and reused instead of re-walking those ASTs 640 times.
+        if (-not (Test-HelperReadsParameter -Helper $Helper -ParameterName $ParameterName -Name $CommandName)) { continue }
+
+        $VisitKey = "$CommandName|$ParameterName|$($Access.Section)|$($Access.Segments -join '.')"
+        if ($Visited.ContainsKey($VisitKey)) { continue }
+        $Visited[$VisitKey] = $true
+
+        # inside the callee the parameter stands in for the request path it was
+        # given, so the ordinary extraction runs against it unchanged
+        $Seed = @{
+            $ParameterName = [pscustomobject]@{
+                Section   = $Access.Section
+                Segments  = $Access.Segments
+                ArrayAt   = $Access.ArrayAt
+                IsElement = $false
+            }
+        }
+        $CalleeAliases = Get-RequestAliasMap -FunctionAst $Helper.Definition -Seed $Seed
+
+        # every endpoint hands request values to Write-LogMessage and the Graph
+        # helpers; only the calls that actually taught us a field are worth naming
+        $Before = $Script:DiscoveredFieldCount
+        Add-MemberAccess -FunctionAst $Helper.Definition -Aliases $CalleeAliases -Trees $Trees `
+            -Comments $Helper.Comments -Touched $null
+        Add-DownstreamAccess -FunctionAst $Helper.Definition -Aliases $CalleeAliases -Trees $Trees `
+            -Index $Index -Depth ($Depth - 1) -Visited $Visited -Followed $Followed
+        $After = $Script:DiscoveredFieldCount
+
+        if ($After -gt $Before -and -not $Followed.Contains($CommandName)) { $Followed.Add($CommandName) }
     }
 }
 
@@ -1048,6 +1114,19 @@ function Get-EndpointContract {
         foreach ($Clause in $Switch.Clauses) {
             if ($Clause.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
                 $Values.Add($Clause.Item1.Value)
+                continue
+            }
+            # { $_ -in @('a', 'b') } is one clause accepting exactly the listed values.
+            $Statements = if ($Clause.Item1 -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $Clause.Item1.ScriptBlock.EndBlock.Statements }
+            $In = if (@($Statements).Count -eq 1) {
+                $Statements[0].Find({ param($n) $n -is [System.Management.Automation.Language.BinaryExpressionAst] }, $true)
+            }
+            $Listed = if ($In -and "$($In.Operator)" -in @('In', 'Iin') -and "$($In.Left)" -eq '$_' -and $In.Extent.Text -eq $Statements[0].Extent.Text -and
+                -not $In.Right.Find({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                @($In.Right.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))
+            }
+            if ($Listed) {
+                foreach ($Item in $Listed) { $Values.Add($Item.Value) }
             } else { $AllLiteral = $false }
         }
         if ($AllLiteral -and $Values.Count -gt 0) { $Node.Enum = @($Values | Sort-Object -CaseSensitive -Unique) }
@@ -1074,16 +1153,23 @@ function Get-EndpointContract {
         $Code = $Match.Groups[1].Value
         if (-not $StatusCodes.Contains($Code)) { $StatusCodes.Add($Code) }
     }
+    if ($Definition.Extent.Text -match '\bGet-CippBulkStatusCode\b') {
+        foreach ($Code in 'OK', 'MultiStatus', 'InternalServerError') {
+            if (-not $StatusCodes.Contains($Code)) { $StatusCodes.Add($Code) }
+        }
+    }
 
     $Relative = [IO.Path]::GetRelativePath($RootPath, (Split-Path -Parent $Path))
     $Tag = if ($Relative -eq '.') { 'General' } else { ($Relative -split '[\\/]' -join ' > ') }
 
     return [pscustomobject]@{
         Name         = $Name
-        Role         = (($Help.Role ?? '') + '').Trim()
+        Role         = (("$($Help.Role)" -split ',')[0]).Trim()
         Synopsis     = (($Help.Synopsis ?? '') + '').Trim()
         Description  = (($Help.Description ?? '') + '').Trim()
         AnyTenant    = $AnyTenant
+        # Only an endpoint marked TenantGroup takes a tenant group; the router refuses it everywhere else
+        TenantGroup  = $Functionality -match '(?i)\bTenantGroup\b'
         Tag          = $Tag
         BodyTree     = $Trees.Body
         QueryTree    = $Trees.Query
@@ -1209,6 +1295,7 @@ function Test-ArrayResponse {
 
 $StatusDescriptions = @{
     'OK'                  = 'Success'
+    'MultiStatus'         = 'Partial success - some items failed; per-item results are in the body'
     'Accepted'            = 'Accepted - work was queued and runs asynchronously'
     'BadRequest'          = 'Bad request - missing required field or invalid input'
     'Unauthorized'        = 'Unauthorized - invalid or missing bearer token'
@@ -1844,6 +1931,20 @@ function Get-QueryParameterList {
         # tenantFilter is on nearly every endpoint; reuse the component so its
         # description lives in one place. AnyTenant endpoints run without a tenant,
         # so they get an inline optional copy instead of the required component.
+        # The shared tenantGroup component is added next to tenantFilter below; an endpoint reading it directly adds nothing
+        if ($Name.ToLowerInvariant() -eq 'tenantgroup' -and $Contract.TenantGroup) { continue }
+        if ($Name.ToLowerInvariant() -eq 'tenantfilter' -and $Contract.TenantGroup) {
+            # one or the other: the router refuses a request that sends both
+            $Parameters.Add([ordered]@{
+                    name        = $Name
+                    'in'        = 'query'
+                    description = "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both."
+                    required    = $false
+                    schema      = [ordered]@{ type = 'string' }
+                })
+            $Parameters.Add([ordered]@{ '$ref' = '#/components/parameters/tenantGroup' })
+            continue
+        }
         if ($Name.ToLowerInvariant() -eq 'tenantfilter' -and -not $Contract.AnyTenant) {
             $Parameters.Add([ordered]@{ '$ref' = '#/components/parameters/tenantFilter' })
             continue
@@ -2032,6 +2133,7 @@ function ConvertTo-OasOperation {
     $Operation['security'] = @([ordered]@{ bearerAuth = @() })
     if ($Contract.Role) { $Operation['x-cipp-role'] = $Contract.Role }
     if ($Contract.AnyTenant) { $Operation['x-cipp-any-tenant'] = $true }
+    if ($Contract.TenantGroup -and $Contract.QueryTree.Children.Keys -contains 'tenantFilter') { $Operation['x-cipp-tenant-group'] = $true }
     if ($Contract.Downstream.Count -gt 0) {
         # some of the documented fields are read by these helpers rather than by the
         # entrypoint; recorded so a surprising field can be traced back to its source
@@ -2149,8 +2251,8 @@ $Report = [System.Collections.Generic.List[object]]::new()
 foreach ($Contract in ($Contracts | Sort-Object Name -CaseSensitive)) {
     # Craft dispatches by name and does not filter on verb, but an endpoint that
     # reads the body is a POST and one that only reads the query string is a GET.
-    # Exactly one operation per path: Get-CippMcpToolList keys tools by endpoint
-    # name, so a second method would advertise a duplicate tool.
+    # A path gets both only for the read/action split below; the MCP catalog keeps one
+    # tool per name by preferring the POST, which carries the query parameters too.
     $HasBodyShape = $Contract.BodyTree.Children.Count -gt 0 -or $Contract.BodyTree.IsArray -or $Contract.BodyTree.IsDynamic
     $ReadsQuery = $Contract.UsesQuery -or $Contract.QueryTree.Children.Count -gt 0
 
@@ -2182,26 +2284,40 @@ foreach ($Contract in ($Contracts | Sort-Object Name -CaseSensitive)) {
     $IsMutation = $Contract.Name -match '^(Add|Set|Remove|Delete|Edit|New|Update|Disable|Enable|Reset|Revoke|Push|Clear|Start|Stop|Rename|Move|Copy)' -or
         $Contract.Role -match '\.ReadWrite$'
 
-    $Method = if ($IsMutation) { 'post' }
-    elseif ($Contract.UsesBody -and $HasBodyShape -and $ReadsQuery -and $IsReadVerb -and $QueryCoversBody) { 'get' }
-    elseif ($Contract.UsesBody -and $HasBodyShape) { 'post' }
-    elseif ($ReadsQuery) { 'get' }
-    elseif ($Contract.UsesBody) { 'post' }
-    else { 'get' }
+    # A List/Get endpoint that reads the query but takes some fields only from the body
+    # answers a plain GET and also accepts a POST for those fields, as ListTenants does for
+    # ClearCache. Documenting only the POST hid the GET every caller actually makes.
+    $IsDualMethod = -not $IsMutation -and $IsReadVerb -and $ReadsQuery -and $Contract.UsesBody -and $HasBodyShape -and -not $QueryCoversBody
 
-    $Operation = ConvertTo-OasOperation -Contract $Contract -Method $Method
+    $Methods = if ($IsMutation) { @('post') }
+    elseif ($IsDualMethod) { @('get', 'post') }
+    elseif ($Contract.UsesBody -and $HasBodyShape -and $ReadsQuery -and $IsReadVerb -and $QueryCoversBody) { @('get') }
+    elseif ($Contract.UsesBody -and $HasBodyShape) { @('post') }
+    elseif ($ReadsQuery) { @('get') }
+    elseif ($Contract.UsesBody) { @('post') }
+    else { @('get') }
+
+    $Override = $null
     if ($Overrides.ContainsKey($Contract.Name)) {
         $Override = $Overrides[$Contract.Name]
-        if ($Override.ContainsKey('method')) { $Method = [string]$Override['method']; $Override.Remove('method') }
-        $Operation = Merge-OpenApiOverride -Base $Operation -Override $Override
+        if ($Override.ContainsKey('method')) { $Methods = @([string]$Override['method']); $Override.Remove('method') }
     }
 
-    $Paths["/api/$($Contract.Name)"] = [ordered]@{ $Method = $Operation }
+    $PathItem = [ordered]@{}
+    foreach ($Method in $Methods) {
+        $Operation = ConvertTo-OasOperation -Contract $Contract -Method $Method
+        # operationIds must be unique across the spec, so the POST half of a dual-method
+        # endpoint gets a suffix and the GET keeps the plain name.
+        if ($Methods.Count -gt 1 -and $Method -ne $Methods[0]) { $Operation['operationId'] = "$($Contract.Name)$($Method.Substring(0,1).ToUpper())$($Method.Substring(1))" }
+        if ($Override) { $Operation = Merge-OpenApiOverride -Base $Operation -Override $Override }
+        $PathItem[$Method] = $Operation
+    }
+    $Paths["/api/$($Contract.Name)"] = $PathItem
     $null = $TagSet.Add($Contract.Tag)
 
     $Report.Add([ordered]@{
             endpoint       = $Contract.Name
-            method         = $Method
+            method         = $Methods -join ','
             role           = $Contract.Role
             tag            = $Contract.Tag
             bodyFields     = $Contract.BodyTree.Children.Count
@@ -2257,6 +2373,13 @@ backend and must be sent as an object, not a bare string.
                 'in'        = 'query'
                 description = "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'."
                 required    = $true
+                schema      = [ordered]@{ type = 'string' }
+            }
+            tenantGroup     = [ordered]@{
+                name        = 'tenantGroup'
+                'in'        = 'query'
+                description = "Tenant group ID (from ListTenantGroups). Runs this read across the group's tenants that you can access, as an AllTenants read narrowed to the group. Send instead of tenantFilter, never with it. Writes take it only where this operation lists it."
+                required    = $false
                 schema      = [ordered]@{ type = 'string' }
             }
             selectedTenants = [ordered]@{
@@ -2341,8 +2464,8 @@ if ($ReportPath) {
         endpoints          = $Report.Count
         skippedNonEntrypoint = $Skipped.Count
         byMethod           = [ordered]@{
-            get  = @($Report | Where-Object { $_.method -eq 'get' }).Count
-            post = @($Report | Where-Object { $_.method -eq 'post' }).Count
+            get  = @($Report | Where-Object { $_.method -split ',' -contains 'get' }).Count
+            post = @($Report | Where-Object { $_.method -split ',' -contains 'post' }).Count
         }
         withoutRole        = @($Report | Where-Object { -not $_.role }).Count
         withoutDescription = @($Report | Where-Object { -not $_.hasDescription }).Count

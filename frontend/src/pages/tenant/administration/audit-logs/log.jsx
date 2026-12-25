@@ -1,4 +1,5 @@
 import { useRouter } from "next/router";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { useEffect, useState } from "react";
 import { Layout as DashboardLayout } from "../../../../layouts/index";
 import { ApiGetCall } from "../../../../api/ApiCall";
@@ -19,13 +20,13 @@ import { getCippFormatting } from "../../../../utils/get-cipp-formatting";
 import { getCippTranslation } from "../../../../utils/get-cipp-translation";
 import CippGeoLocation from "../../../../components/CippComponents/CippGeoLocation";
 import { Grid } from "@mui/system";
-import { OpenInNew } from "@mui/icons-material";
 import auditLogTranslation from "../../../../data/audit-log-translations.json";
 import { ArrowLeftIcon } from "@mui/x-date-pickers";
 
 const Page = () => {
   const router = useRouter();
-  const { id } = router.query;
+  // Alert emails link with ?logId=, the Saved Logs table with ?id=
+  const id = router.query.id ?? router.query.logId;
   const [logData, setLogData] = useState(null);
   const [lookupIp, setLookupIp] = useState(null);
 
@@ -64,7 +65,7 @@ const Page = () => {
       if (data && data?.Data?.ActionUrl?.includes("identity/administration/ViewBec")) {
         data.Data.ActionUrl = data.Data.ActionUrl.replace(
           "identity/administration/ViewBec",
-          "identity/administration/users/user/bec"
+          "identity/administration/bec/case"
         );
         data.Data.ActionUrl = data.Data.ActionUrl.replace("tenantDomain", "tenantFilter");
       }
@@ -170,7 +171,7 @@ const Page = () => {
                     <Button
                       variant="contained"
                       color="primary"
-                      startIcon={<OpenInNew />}
+                      startIcon={<CippIcons.Launch />}
                       onClick={() => window.open(logData.Data.ActionUrl, "_blank")}
                     >
                       {logData.Data.ActionText}
@@ -208,6 +209,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

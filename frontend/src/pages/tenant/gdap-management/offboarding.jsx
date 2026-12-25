@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import CippFormPage from "../../../components/CippFormPages/CippFormPage";
+import { CippIcons } from "../../../utils/icon-registry"
 import { TabbedLayout } from "../../../layouts/TabbedLayout";
 import { Layout as DashboardLayout } from "../../../layouts/index";
 import tabOptions from "./tabOptions";
@@ -9,8 +11,7 @@ import { Box, Grid, Stack } from "@mui/system";
 import { Alert, Divider, Typography } from "@mui/material";
 import { ApiGetCall, ApiGetCallWithPagination } from "../../../api/ApiCall";
 import { CippInfoBar } from "../../../components/CippCards/CippInfoBar";
-import { ShieldCheckIcon } from "@heroicons/react/24/outline";
-import { Apps, Description, Widgets } from "@mui/icons-material";
+import { usePermissions } from "../../../hooks/use-permissions";
 
 const Page = () => {
   const formControl = useForm({
@@ -18,6 +19,7 @@ const Page = () => {
   });
 
   const vendorFilter = vendorTenantList
+    .filter((vendor) => vendor.removeOnOffboarding)
     .map((vendor) => {
       return vendor.vendorTenantId;
     })
@@ -26,6 +28,38 @@ const Page = () => {
     control: formControl.control,
     name: "tenantFilter",
   });
+
+  const { checkRoles } = usePermissions();
+  const featureFlags = ApiGetCall({
+    url: "/api/ListFeatureFlags",
+    queryKey: "featureFlags",
+    staleTime: 600000,
+  });
+  const multiPartnerEnabled =
+    Array.isArray(featureFlags.data) &&
+    featureFlags.data.some((flag) => flag.Id === "MultiPartner" && flag.Enabled === true) &&
+    checkRoles(["superadmin"]);
+
+  const partnerTenants = ApiGetCall({
+    url: "/api/ListPartnerTenants",
+    queryKey: "partnerTenants",
+    waiting: multiPartnerEnabled,
+  });
+
+  // Pre-fill the partner selector with the selected tenant's owning partner
+  useEffect(() => {
+    if (!multiPartnerEnabled || !tenantId?.value) return;
+    const partners = partnerTenants.data?.Results || [];
+    const owner =
+      partners.find((partner) => partner.partnerTenantId === tenantId?.addedFields?.partnerTenantId) ??
+      partners.find((partner) => partner.IsPrimary);
+    if (owner) {
+      formControl.setValue("partnerTenantId", {
+        label: owner.displayName,
+        value: owner.partnerTenantId,
+      });
+    }
+  }, [tenantId?.value, multiPartnerEnabled, partnerTenants.data, formControl]);
 
   const gdapRelationships = ApiGetCall({
     url: "/api/ListGDAPRelationships",
@@ -90,6 +124,7 @@ const Page = () => {
                   return `${tenant.displayName} (${tenant.defaultDomainName})`;
                 },
                 valueField: "customerId",
+                addedField: { partnerTenantId: "partnerTenantId" },
               }}
               required={true}
               multiple={false}
@@ -104,6 +139,25 @@ const Page = () => {
               }}
             />
           </Grid>
+          {tenantId && multiPartnerEnabled && (
+            <Grid size={12}>
+              <CippFormComponent
+                formControl={formControl}
+                name="partnerTenantId"
+                label="Offboard from Partner Tenant (defaults to the tenant's owning partner)"
+                type="autoComplete"
+                api={{
+                  url: "/api/ListPartnerTenants",
+                  dataKey: "Results",
+                  queryKey: "partnerTenants",
+                  labelField: "displayName",
+                  valueField: "partnerTenantId",
+                }}
+                multiple={false}
+                creatable={false}
+              />
+            </Grid>
+          )}
           {tenantId && (
             <>
               <Grid size={12}>
@@ -119,7 +173,7 @@ const Page = () => {
                         gdapRelationships.data?.Results?.filter(
                           (relationship) => relationship?.customer?.tenantId === tenantId.value
                         )?.length ?? 0,
-                      icon: <ShieldCheckIcon />,
+                      icon: <CippIcons.ShieldCheckIcon />,
                       offcanvas: {
                         title: "GDAP Relationships",
                         propertyItems: gdapRelationships.data?.Results?.filter(
@@ -138,12 +192,12 @@ const Page = () => {
                         )?.length === 1
                           ? "Yes"
                           : "No",
-                      icon: <Description />,
+                      icon: <CippIcons.Description />,
                     },
                     {
                       name: "MSP Applications",
                       data: mspApps.data?.Results?.length ?? 0,
-                      icon: <Widgets />,
+                      icon: <CippIcons.Widgets />,
                       offcanvas: {
                         title: "MSP Applications",
                         propertyItems: mspApps.data?.Results?.map((app) => ({
@@ -159,7 +213,7 @@ const Page = () => {
                           (sum, page) => sum + (page?.Results?.length ?? 0),
                           0
                         ) ?? 0,
-                      icon: <Apps />,
+                      icon: <CippIcons.Apps />,
                       offcanvas: {
                         title: "Vendor Applications",
                         propertyItems: vendorApps.data?.pages
@@ -234,6 +288,13 @@ const Page = () => {
                     label="Remove the quarantine release request alert created by the CIPP standard."
                     type="switch"
                   />
+                  <CippFormComponent
+                    formControl={formControl}
+                    name="RemoveCrossTenantPartner"
+                    label="Remove your partner tenant from the customer's Cross-Tenant Access settings."
+                    helperText="Deletes the partner organisation entry in the customer tenant, including any trust, B2B and user sync settings for your tenant."
+                    type="switch"
+                  />
                 </Stack>
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
@@ -288,7 +349,7 @@ const Page = () => {
 };
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 );

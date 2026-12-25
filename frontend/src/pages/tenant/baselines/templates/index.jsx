@@ -16,18 +16,9 @@ import {
   Switch,
   Typography,
 } from '@mui/material'
+import { CippIcons } from '../../../../utils/icon-registry'
 import Link from 'next/link'
 import { useState } from 'react'
-import {
-  AddBox,
-  CloudDownload,
-  CopyAll,
-  Delete,
-  Edit,
-  GitHub,
-  PlayArrow,
-  Upgrade,
-} from '@mui/icons-material'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
 import { TabbedLayout } from '../../../../layouts/TabbedLayout'
 import tabOptions from '../tabOptions.json'
@@ -39,6 +30,12 @@ import { describeStageConditions } from '../../../../components/CippBaselines/Ci
 import { parseCippDate } from '../../../../utils/parse-cipp-date'
 import { ApiGetCall, ApiPostCall } from '../../../../api/ApiCall'
 import { CippApiResults } from '../../../../components/CippComponents/CippApiResults'
+import { CippManagedBaselineSyncPreview } from '../../../../components/CippBaselines/CippManagedBaselineSyncPreview'
+import { CippManagedBaselineGuideTabs } from '../../../../components/CippBaselines/CippManagedBaselineGuide'
+import {
+  CippBaselineRunTracker,
+  baselineRunTracking,
+} from '../../../../components/CippBaselines/CippBaselineRunTracker'
 
 // The API serializes single-element arrays as a bare object; the selector needs a real array.
 const asOptionArray = (value) =>
@@ -57,6 +54,9 @@ const Page = () => {
     url: '/api/ListExtensionsConfig',
     queryKey: 'Integrations',
   })
+  const managedEnabled =
+    integrations.isSuccess &&
+    integrations?.data?.CyberDrainManagedBaselines?.Enabled === true
   const migratePreview = ApiPostCall({
     onResult: (result) => {
       // Pre-select everything migratable; skipped/up-to-date rows stay untouched.
@@ -101,14 +101,14 @@ const Page = () => {
       label: 'Edit Baseline',
       link: '/tenant/baselines/template?id=[GUID]',
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: 'success',
       target: '_self',
     },
     {
       label: 'Clone & Edit Baseline',
       link: '/tenant/baselines/template?id=[GUID]&clone=true',
-      icon: <CopyAll />,
+      icon: <CippIcons.CopyAll />,
       color: 'success',
       target: '_self',
     },
@@ -116,7 +116,8 @@ const Page = () => {
       label: 'Run Baseline Now',
       type: 'POST',
       url: '/api/ExecBaselineRun',
-      icon: <PlayArrow />,
+      ...baselineRunTracking,
+      icon: <CippIcons.PlayArrow />,
       color: 'info',
       data: { mode: '!run', templateId: 'GUID' },
       children: ({ formHook, row }) => (
@@ -131,7 +132,7 @@ const Page = () => {
         </Stack>
       ),
       confirmText:
-        'Run [templateName] now? Pick a single covered tenant, or All Tenants in Template for the whole assignment. Standards in report-only stages are compared without changes.',
+        'Run [templateName] now? Pick a single covered tenant, or All Tenants in Template for the whole assignment. Standards in report-only stages are compared without changes. The configuration in this baseline is applied as-is: settings from other assigned baselines (even more specific ones) and tenant overrides are ignored for this run.',
       multiPost: false,
       relatedQueryKeys: ['ListBaseline*'],
     },
@@ -139,7 +140,7 @@ const Page = () => {
       label: 'Save to GitHub',
       type: 'POST',
       url: '/api/ExecCommunityRepo',
-      icon: <GitHub />,
+      icon: <CippIcons.GitHub />,
       data: { Action: 'UploadBaseline', GUID: 'GUID' },
       fields: [
         {
@@ -169,14 +170,58 @@ const Page = () => {
       ],
       confirmText:
         'Save [templateName] to the selected repository? This uploads the baseline AND every CA/Intune template it references as separate files. Template packages are expanded to their current members, and tenant assignments are replaced with a placeholder.',
-      condition: () =>
-        integrations.isSuccess && integrations?.data?.GitHub?.Enabled,
+      condition: (row) =>
+        integrations.isSuccess &&
+        integrations?.data?.GitHub?.Enabled &&
+        !row?.isManaged,
+    },
+    {
+      label: 'Align with CyberDrain baseline',
+      type: 'POST',
+      url: '/api/ExecManagedBaseline',
+      icon: <CippIcons.Sync />,
+      color: 'info',
+      data: { Action: '!Align', GUID: 'GUID' },
+      children: ({ formHook, row }) => (
+        <CippManagedBaselineSyncPreview
+          formHook={formHook}
+          row={row}
+          action="Align"
+        />
+      ),
+      confirmText:
+        "Align [templateName] with CyberDrain's baseline? Every standard and the stage layout are replaced with CyberDrain's, and standards only you have are removed. The name, tenants, exclusions and alerting stay as they are.",
+      multiPost: false,
+      hideBulk: true,
+      relatedQueryKeys: ['ListBaseline*', 'ListManagedBaseline*'],
+      condition: (row) => managedEnabled && row?.isManaged === true,
+    },
+    {
+      label: 'Merge with CyberDrain baseline',
+      type: 'POST',
+      url: '/api/ExecManagedBaseline',
+      icon: <CippIcons.CompareArrows />,
+      color: 'info',
+      data: { Action: '!Merge', GUID: 'GUID' },
+      children: ({ formHook, row }) => (
+        <CippManagedBaselineSyncPreview
+          formHook={formHook}
+          row={row}
+          action="Merge"
+        />
+      ),
+      confirmText:
+        "Merge CyberDrain's baseline into [templateName]? Standards you both have are overwritten with CyberDrain's settings and keep your remediation and alert switches. Standards only you have stay as they are.",
+      multiPost: false,
+      hideBulk: true,
+      relatedQueryKeys: ['ListBaseline*', 'ListManagedBaseline*'],
+      condition: (row) => managedEnabled && row?.isManaged === true,
     },
     {
       label: 'Delete Baseline',
       type: 'POST',
       url: '/api/RemoveBaseline',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       color: 'error',
       data: { ID: 'GUID' },
       confirmText:
@@ -196,7 +241,7 @@ const Page = () => {
         (acc, stage) => acc + stage.tenants.length,
         0
       )
-      return (
+      const details = (
         <Stack spacing={0}>
           <Stack
             spacing={0}
@@ -210,7 +255,9 @@ const Page = () => {
               { label: 'Remediation', value: row.remediationPosture },
               {
                 label: 'Scheduled Runs',
-                value: row.disableScheduledRuns ? 'Disabled' : 'Enabled',
+                value: row.disableScheduledRuns
+                  ? 'Off - runs only when started manually'
+                  : 'On',
               },
               {
                 label: 'Last Updated',
@@ -219,6 +266,12 @@ const Page = () => {
                   : 'N/A',
               },
               { label: 'Updated By', value: row.updatedBy },
+              ...(row.isManaged
+                ? [
+                    { label: 'Managed By', value: 'CyberDrain' },
+                    { label: 'CyberDrain Version', value: row.managedVersion },
+                  ]
+                : []),
             ].map(({ label, value }) => (
               <Box
                 key={label}
@@ -364,8 +417,38 @@ const Page = () => {
           </Stack>
         </Stack>
       );
+      return row.isManaged && managedEnabled ? (
+        <CippManagedBaselineGuideTabs key={row.GUID} guid={row.GUID}>
+          {details}
+        </CippManagedBaselineGuideTabs>
+      ) : (
+        details
+      )
     },
   }
+
+  const filterList = [
+    {
+      filterName: 'Synced from repository',
+      value: [{ id: 'isSynced', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Local changes not pushed',
+      value: [{ id: 'hasLocalChanges', value: 'Yes' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Not synced',
+      value: [{ id: 'isSynced', value: 'No' }],
+      type: 'column',
+    },
+    {
+      filterName: 'Managed by CyberDrain',
+      value: [{ id: 'isManaged', value: 'Yes' }],
+      type: 'column',
+    },
+  ]
 
   return (
     <CippTablePage
@@ -377,12 +460,13 @@ const Page = () => {
       offCanvasOnRowClick={true}
       cardButton={
         <>
+          <CippBaselineRunTracker />
           <Button
             component={Link}
             href="/tenant/baselines/template"
             startIcon={
               <SvgIcon fontSize="small">
-                <AddBox />
+                <CippIcons.AddBox />
               </SvgIcon>
             }
           >
@@ -392,7 +476,7 @@ const Page = () => {
             onClick={() => setCatalogVisible(true)}
             startIcon={
               <SvgIcon fontSize="small">
-                <CloudDownload />
+                <CippIcons.CloudDownload />
               </SvgIcon>
             }
           >
@@ -402,7 +486,7 @@ const Page = () => {
             onClick={openMigrate}
             startIcon={
               <SvgIcon fontSize="small">
-                <Upgrade />
+                <CippIcons.Upgrade />
               </SvgIcon>
             }
           >
@@ -646,21 +730,25 @@ const Page = () => {
       }
       simpleColumns={[
         'baselineName',
+        'source',
         'description',
         'standardsCount',
         'stageNames',
         'assignedTenants',
         'remediationPosture',
+        'disableScheduledRuns',
         'updatedAt',
         'updatedBy',
       ]}
       queryKey="ListBaselines-table"
+      defaultSorting={[{ id: 'baselineName', desc: false }]}
+      filters={filterList}
     />
   );
 }
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout usesTenant={false}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 )

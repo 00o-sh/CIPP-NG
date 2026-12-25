@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
+import { useWatch } from 'react-hook-form'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { useRouter } from 'next/router'
 import { Layout as DashboardLayout } from '../../../../layouts/index'
 import CippWizardPage from '../../../../components/CippWizard/CippWizardPage.jsx'
@@ -23,7 +25,33 @@ import { CippApiResults } from '../../../../components/CippComponents/CippApiRes
 import { CippDataTable } from '../../../../components/CippTable/CippDataTable'
 import { CippFormDomainSelector } from '../../../../components/CippComponents/CippFormDomainSelector'
 import { CippFormUserSelector } from '../../../../components/CippComponents/CippFormUserSelector'
-import { Delete } from '@mui/icons-material'
+import { CippTextFieldWithVariables } from '../../../../components/CippComponents/CippTextFieldWithVariables'
+import { useSettings } from '../../../../hooks/use-settings'
+import { isMultiTenant } from '../../../../utils/tenant-selection'
+
+// Filled per user by PatchUser from the user's own Graph properties.
+const USER_PROPERTY_VARIABLES = [
+  ['givenName', 'First name'],
+  ['surname', 'Last name'],
+  ['displayName', 'Current display name'],
+  ['userPrincipalName', 'User principal name'],
+  ['mail', 'Primary email address'],
+  ['mailNickname', 'Mail alias'],
+  ['jobTitle', 'Job title'],
+  ['department', 'Department'],
+  ['companyName', 'Company name'],
+  ['officeLocation', 'Office location'],
+  ['employeeId', 'Employee ID'],
+].map(([name, description]) => ({
+  name,
+  variable: `%${name}%`,
+  description: `The user's ${description.toLowerCase()}`,
+  type: 'user',
+  category: 'user',
+}))
+
+// Local admin SIDs for Intune device policies; meaningless in a user property.
+const INTUNE_ONLY_VARIABLES = ['globaladminsid', 'deviceadminsid']
 
 // User properties that can be patched
 const PATCHABLE_PROPERTIES = [
@@ -50,6 +78,11 @@ const PATCHABLE_PROPERTIES = [
   {
     property: 'department',
     label: 'Department',
+    type: 'string',
+  },
+  {
+    property: 'displayName',
+    label: 'Display Name',
     type: 'string',
   },
   {
@@ -132,10 +165,59 @@ const PATCHABLE_PROPERTIES = [
 // Step 1: Display users to be updated
 const UsersDisplayStep = (props) => {
   const { onNextStep, onPreviousStep, formControl, currentStep, users, onUsersChange } = props
+  const settings = useSettings()
+  const usersToAdd = useWatch({ control: formControl.control, name: 'usersToAdd' })
+
+  const existingUserIds = useMemo(
+    () => new Set((users || []).map((user) => user.id).filter(Boolean)),
+    [users]
+  )
+
+  // Prefer the tenant already represented in the selection; otherwise the active tenant.
+  const tenantForAdd = useMemo(() => {
+    const fromUsers = [
+      ...new Set((users || []).map((user) => user.Tenant || user.tenantFilter).filter(Boolean)),
+    ]
+    if (fromUsers.length === 1) return fromUsers[0]
+    if (settings.currentTenant && !isMultiTenant(settings.currentTenant)) {
+      return settings.currentTenant
+    }
+    return null
+  }, [users, settings.currentTenant])
+
+  useEffect(() => {
+    if (!tenantForAdd) return
+    const currentTenantFilter = formControl.getValues('tenantFilter')
+    if (currentTenantFilter?.value !== tenantForAdd) {
+      formControl.setValue('tenantFilter', { value: tenantForAdd })
+    }
+  }, [tenantForAdd, formControl])
 
   const handleRemoveUser = (userToRemove) => {
     const updatedUsers = users.filter((user) => user.id !== userToRemove.id)
     onUsersChange(updatedUsers)
+  }
+
+  const handleAddUsers = () => {
+    const selected = Array.isArray(usersToAdd) ? usersToAdd : usersToAdd ? [usersToAdd] : []
+    if (!selected.length || !tenantForAdd) return
+
+    const newUsers = selected
+      .filter((option) => option?.value && !existingUserIds.has(option.value))
+      .map((option) => ({
+        id: option.value,
+        displayName: option.addedFields?.displayName || option.label,
+        userPrincipalName: option.addedFields?.userPrincipalName,
+        jobTitle: option.addedFields?.jobTitle,
+        department: option.addedFields?.department,
+        Tenant: tenantForAdd,
+        tenantFilter: tenantForAdd,
+      }))
+
+    if (newUsers.length) {
+      onUsersChange([...(users || []), ...newUsers])
+    }
+    formControl.setValue('usersToAdd', [])
   }
 
   // Clean user data without circular references
@@ -155,12 +237,17 @@ const UsersDisplayStep = (props) => {
   const rowActions = [
     {
       label: 'Remove from List',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       color: 'error',
       customFunction: (user) => handleRemoveUser(user),
       noConfirm: true,
     },
   ]
+
+  const canAddUsers = Boolean(tenantForAdd)
+  const hasUsersToAdd = Array.isArray(usersToAdd)
+    ? usersToAdd.length > 0
+    : Boolean(usersToAdd?.value)
 
   return (
     <Stack spacing={3}>
@@ -170,8 +257,50 @@ const UsersDisplayStep = (props) => {
           color: "text.secondary"
         }}>
           The following users will be updated with the properties you select in the next step. You
-          can remove users from this list if needed.
+          can remove users from this list or add more without returning to the Users page.
         </Typography>
+      </Stack>
+
+      <Stack spacing={1}>
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          sx={{ alignItems: { sm: 'flex-start' } }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <CippFormUserSelector
+              formControl={formControl}
+              name="usersToAdd"
+              label="Add users"
+              multiple={true}
+              disabled={!canAddUsers}
+              select="id,userPrincipalName,displayName,jobTitle,department"
+              addedField={{
+                id: 'id',
+                userPrincipalName: 'userPrincipalName',
+                displayName: 'displayName',
+                jobTitle: 'jobTitle',
+                department: 'department',
+              }}
+              dataFilter={(option) => !existingUserIds.has(option.value)}
+              showRefresh={true}
+            />
+          </Box>
+          <Button
+            variant="outlined"
+            onClick={handleAddUsers}
+            disabled={!canAddUsers || !hasUsersToAdd}
+            sx={{ flexShrink: 0, mt: { sm: 0.5 } }}
+          >
+            Add
+          </Button>
+        </Stack>
+        {!canAddUsers && (
+          <Alert severity="info">
+            Select a specific tenant in CIPP to add users from here, or go back to the Users page
+            with a tenant selected.
+          </Alert>
+        )}
       </Stack>
 
       {users && users.length > 0 ? (
@@ -198,7 +327,8 @@ const UsersDisplayStep = (props) => {
                 textAlign: 'center',
                 py: 2
               }}>
-              No users selected. Please go back and select users from the main table.
+              No users selected yet. Use the picker above to add users, or go back and select them
+              from the Users table.
             </Typography>
           </CardContent>
         </Card>
@@ -345,10 +475,12 @@ const PropertySelectionStep = (props) => {
       )
     }
 
-    // Default to text input for string types with consistent styling
+    // Default to text input for string types; typing % offers tenant, custom and user-property variables
     return (
-      <TextField
+      <CippTextFieldWithVariables
         key={propertyName}
+        extraAutocompleteOptions={USER_PROPERTY_VARIABLES}
+        excludeAutocompleteOptions={INTUNE_ONLY_VARIABLES}
         label={property?.label || propertyName}
         fullWidth
         value={currentValue || ''}
@@ -378,7 +510,9 @@ const PropertySelectionStep = (props) => {
         <Typography variant="body2" sx={{
           color: "text.secondary"
         }}>
-          Choose which user properties you want to modify and provide the new values.
+          Choose which user properties you want to modify and provide the new values. Type % in a
+          text value for variables: tenant and custom variables, or the user&apos;s own properties,
+          for example %givenName% %surname% (%tenantname%).
           {customDataProperties.length > 0 && (
             <> Custom data fields are available based on your tenant's manual entry mappings.</>
           )}

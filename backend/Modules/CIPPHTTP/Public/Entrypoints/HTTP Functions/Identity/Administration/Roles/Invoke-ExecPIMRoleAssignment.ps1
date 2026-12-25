@@ -100,8 +100,8 @@ function Invoke-ExecPIMRoleAssignment {
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         $Message = "PIM $Action failed for $PrincipalId on $RoleDefinitionId`: $($ErrorMessage.NormalizedError)"
-        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Message -Sev 'Error' -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::BadRequest
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Message -Sev ([int]$StatusCode -ge 500 ? 'Error' : 'Warning') -LogData $ErrorMessage
         $Results = @(@{ resultText = $Message; state = 'error' })
     }
 

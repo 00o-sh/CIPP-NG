@@ -25,9 +25,9 @@ function Invoke-ListMessageTrace {
     # Escape a value for an OData string literal (single quotes are doubled).
     function ConvertTo-ODataLiteral { param([string]$Value) return ($Value -replace "'", "''") }
 
-    # Runs the Graph scriptblock; on a missing service principal or a consent/permission error it
-    # provisions the SP (best effort) and runs the Get-MessageTraceV2 scriptblock instead, so the
-    # first call in a tenant still returns data while Graph activates.
+    # Runs the Graph scriptblock, falling back to the Get-MessageTraceV2 scriptblock when the service
+    # principal is missing (provisioned best effort), consent is missing, or Graph does not serve the
+    # tenant's cloud, so the call still returns data.
     $RunWithFallback = {
         param($GraphBlock, $V2Block)
         try {
@@ -36,7 +36,9 @@ function Invoke-ListMessageTrace {
             $Message = $_.Exception.Message
             $SpMissing = $Message -match $TransportAppId -or $Message -match 'service principal'
             $Consent = $Message -match 'Authorization_RequestDenied' -or $Message -match 'insufficient' -or $Message -match 'consent' -or $Message -match 'Forbidden' -or $Message -match 'AADSTS'
-            if ($SpMissing -or $Consent) {
+            # Graph message trace is not offered in GCC; Get-MessageTraceV2 is.
+            $Unsupported = $Message -match 'not currently supported' -or $Message -match '\bGCC\b'
+            if ($SpMissing -or $Consent -or $Unsupported) {
                 # Provision the SP only when it is genuinely absent. Once created it can still take
                 # hours to activate, during which Graph keeps reporting it missing - checking first
                 # avoids re-issuing (and log-spamming) a create that would fail as 'already in use'.
@@ -86,8 +88,9 @@ function Invoke-ListMessageTrace {
 
         # Parse the shared search inputs.
         if ($Request.Body.days) {
-            $Start = (Get-Date).AddDays(-[double]$Request.Body.days).ToUniversalTime()
-            $End = (Get-Date).ToUniversalTime()
+            # Single UtcNow capture keeps the window exactly N days, not N days plus call latency.
+            $End = [DateTime]::UtcNow
+            $Start = $End.AddDays(-[double]$Request.Body.days)
         } elseif ($Request.Body.startDate -or $Request.Body.endDate) {
             $Start = $Request.Body.startDate ? ($Request.Body.startDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$Request.Body.startDate).UtcDateTime : [DateTime]::Parse($Request.Body.startDate, [cultureinfo]::InvariantCulture, 'AdjustToUniversal')) : $null
             $End = $Request.Body.endDate ? ($Request.Body.endDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$Request.Body.endDate).UtcDateTime : [DateTime]::Parse($Request.Body.endDate, [cultureinfo]::InvariantCulture, 'AdjustToUniversal')) : $null
@@ -103,6 +106,9 @@ function Invoke-ListMessageTrace {
 
         $MessageId = $Request.Body.messageId ?? $Request.Body.MessageId
         $MessageTraceId = $Request.Body.messageTraceId
+        # No explicit window plus a message id: sweep backwards in 10-day pages (Graph's window
+        # cap) instead of relying on Graph's silent ~48h default, which misses older messages.
+        $Sweep = (-not $Start -and -not $End) -and (![string]::IsNullOrEmpty($MessageId) -or ![string]::IsNullOrEmpty($MessageTraceId))
         $Senders = @(@($Request.Body.sender).value ?? @($Request.Body.sender) | Where-Object { -not [string]::IsNullOrEmpty($_) })
         $Recipients = @(@($Request.Body.recipient).value ?? @($Request.Body.recipient) | Where-Object { -not [string]::IsNullOrEmpty($_) })
         $Statuses = @(@($Request.Body.status).value ?? @($Request.Body.status) | Where-Object { -not [string]::IsNullOrEmpty($_) })
@@ -162,8 +168,22 @@ function Invoke-ListMessageTrace {
                 @{ Name = 'Received'; Expression = { $_.Received.ToString('u') } }, Size, FromIP, ToIP
         }
 
-        $Trace = @(& $RunWithFallback $GraphSearch $V2Search)
-        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message 'Executed message trace' -Sev 'Info'
+        if ($Sweep) {
+            # 9 pages of 10 days covers the 90 day lookback limit.
+            $Trace = @()
+            for ($Window = 0; $Window -lt 9; $Window++) {
+                $End = [DateTime]::UtcNow.AddDays(-10 * $Window)
+                $Start = $End.AddDays(-10)
+                $WindowFilters = [System.Collections.Generic.List[string]]::new($Filters)
+                $WindowFilters.Insert(0, "receivedDateTime ge $($Start.ToString('yyyy-MM-ddTHH:mm:ssZ')) and receivedDateTime le $($End.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
+                $Uri = $GraphBase + '?$top=5000'
+                if ($WindowFilters.Count -gt 0) { $Uri += "&`$filter=$([uri]::EscapeDataString($WindowFilters -join ' and '))" }
+                $Trace = @(& $RunWithFallback $GraphSearch $V2Search)
+                if (@($Trace).Count -gt 0) { break }
+            }
+        } else {
+            $Trace = @(& $RunWithFallback $GraphSearch $V2Search)
+        }
 
         $Metadata = @{ Returned = @($Trace).Count; Source = $State.Fallback ? 'Get-MessageTraceV2' : 'Graph' }
         if ($State.Fallback) {

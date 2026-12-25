@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { CippIcons } from "../../../../utils/icon-registry"
 import {
+  Alert,
   Button,
   Card,
   CardContent,
@@ -9,15 +11,10 @@ import {
   Skeleton,
   Stack,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { Box, Container, Grid } from "@mui/system";
-import {
-  ShieldCheckIcon,
-  ClockIcon,
-  ExclamationTriangleIcon,
-  BoltIcon,
-} from "@heroicons/react/24/outline";
 import { Layout as DashboardLayout } from "../../../../layouts/index";
 import { TabbedLayout } from "../../../../layouts/TabbedLayout";
 import { CippHead } from "../../../../components/CippComponents/CippHead";
@@ -30,6 +27,7 @@ import CippJsonView from "../../../../components/CippFormPages/CippJSONView";
 import tabOptions from "./tabOptions.json";
 import { useSettings } from "../../../../hooks/use-settings";
 import { ApiGetCall } from "../../../../api/ApiCall";
+import { tenantScope } from "../../../../utils/tenant-selection";
 import {
   buildBuckets,
   bucketIndexOf,
@@ -70,6 +68,8 @@ const bucketLabel = (ms) =>
 
 const Page = () => {
   const theme = useTheme();
+  // Rotated bucket labels need fewer ticks and a capped label band on a phone.
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const tenant = useSettings().currentTenant;
   const [dateParams, setDateParams] = useState({ RelativeTime: "48h" });
   const [tableFilterTenant, setTableFilterTenant] = useState(null);
@@ -89,7 +89,7 @@ const Page = () => {
   // Charts/KPIs/heatmap share one fetch; the detail table fetches separately. Both honour the selector.
   const statsQuery = ApiGetCall({
     url: "/api/ListAuditLogCoverage",
-    data: { tenantFilter: tenant, ...dateApiData },
+    data: { ...tenantScope(tenant), ...dateApiData },
     queryKey: `AuditLogCoverageStats-${tenant}-${periodKey}`,
     waiting: !!tenant,
   });
@@ -102,34 +102,40 @@ const Page = () => {
   }, [statsQuery.data]);
 
   const stats = useMemo(() => summarize(rows), [rows]);
+  const statsLoadErrorText = "Coverage data could not be loaded for this period.";
+  const statsLoadError = (
+    <Typography variant="body2" sx={{ color: "text.secondary", py: 3, textAlign: "center" }}>
+      {statsLoadErrorText}
+    </Typography>
+  );
 
   const kpis = useMemo(() => {
     const pct = stats.total ? Math.round((stats.processed / stats.total) * 100) : 0;
     const attention = stats.deadletter + stats.skipped + stats.gaps;
     return [
       {
-        icon: <ShieldCheckIcon />,
+        icon: <CippIcons.ShieldCheckIcon />,
         data: `${pct}%`,
         name: "Processed",
         color: pct >= 95 ? "success" : "warning",
         toolTip: `${stats.processed} of ${stats.total} windows · ${stats.totalRecords} records, ${stats.matched} matched`,
       },
       {
-        icon: <ClockIcon />,
+        icon: <CippIcons.ClockIcon />,
         data: stats.medianLatency != null ? `${Math.round(stats.medianLatency)}m` : "—",
         name: "Median latency",
         color: "secondary",
         toolTip: "Median window close → processed (regular windows)",
       },
       {
-        icon: <ExclamationTriangleIcon />,
+        icon: <CippIcons.ExclamationTriangleIcon />,
         data: attention,
         name: "Needs attention",
         color: attention > 0 ? "error" : "success",
         toolTip: `${stats.deadletter} dead-lettered · ${stats.skipped} skipped · ${stats.gaps} gaps`,
       },
       {
-        icon: <BoltIcon />,
+        icon: <CippIcons.BoltIcon />,
         data: stats.throttleEvents,
         name: "Throttle / retries",
         color: stats.throttleEvents > 0 || stats.retriedWindows > 0 ? "warning" : "secondary",
@@ -181,8 +187,14 @@ const Page = () => {
       dataLabels: { enabled: false },
       xaxis: {
         categories: labels,
-        tickAmount: Math.min(12, b.count),
-        labels: { rotate: -45, hideOverlappingLabels: true, style: { fontSize: "10px" } },
+        tickAmount: Math.min(isMobile ? 4 : 12, b.count),
+        labels: {
+          rotate: -45,
+          hideOverlappingLabels: true,
+          trim: isMobile,
+          maxHeight: isMobile ? 56 : undefined,
+          style: { fontSize: isMobile ? "9px" : "10px" },
+        },
       },
       yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => Math.round(v) } },
       legend: { show: true, position: "top" },
@@ -211,7 +223,7 @@ const Page = () => {
       },
     };
     return { series, options };
-  }, [rows, theme]);
+  }, [rows, theme, isMobile]);
 
   // Latency stage breakdown + audit volume over the same buckets.
   const trendCharts = useMemo(() => {
@@ -242,8 +254,14 @@ const Page = () => {
     const axis = {
       xaxis: {
         categories: labels,
-        tickAmount: Math.min(10, b.count),
-        labels: { rotate: -45, hideOverlappingLabels: true, style: { fontSize: "10px" } },
+        tickAmount: Math.min(isMobile ? 4 : 10, b.count),
+        labels: {
+          rotate: -45,
+          hideOverlappingLabels: true,
+          trim: isMobile,
+          maxHeight: isMobile ? 56 : undefined,
+          style: { fontSize: isMobile ? "9px" : "10px" },
+        },
       },
       yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => Math.round(v) } },
       legend: { show: true, position: "top" },
@@ -278,7 +296,7 @@ const Page = () => {
         tooltip: { theme: theme.palette.mode },
       },
     };
-  }, [rows, theme]);
+  }, [rows, theme, isMobile]);
 
   // Triage feed: windows that errored, retried, throttled, were skipped or dead-lettered. Newest first.
   const problems = useMemo(() => {
@@ -309,9 +327,15 @@ const Page = () => {
     <Card>
       <CardHeader title={title} subheader={subheader} />
       <Divider />
-      <CardContent>
+      {/* Apex sizes itself from its parent: without minWidth the canvas keeps its
+          desktop width and the rotated labels spill past the card. */}
+      <CardContent sx={{ minWidth: 0, overflow: "hidden", "& .apexcharts-canvas": { maxWidth: "100%" } }}>
         {statsQuery.isFetching ? (
           <Skeleton variant="rounded" sx={{ height: 280 }} />
+        ) : statsQuery.isError ? (
+          <Typography variant="body2" sx={{ color: "text.secondary", py: 6, textAlign: "center" }}>
+            {statsLoadErrorText}
+          </Typography>
         ) : !ready ? (
           <Typography
             variant="body2"
@@ -342,7 +366,14 @@ const Page = () => {
               onApply={setDateParams}
             />
 
-            <CippInfoBar data={kpis} isFetching={statsQuery.isFetching} />
+            {statsQuery.isError ? (
+              <Alert severity="error">
+                Could not load search coverage for this period, so the figures below are not shown.
+                Refresh the page or pick a shorter period to try again.
+              </Alert>
+            ) : (
+              <CippInfoBar data={kpis} isFetching={statsQuery.isFetching} />
+            )}
 
             <ChartCard
               title="Window status over time"
@@ -388,6 +419,8 @@ const Page = () => {
               <CardContent>
                 {statsQuery.isFetching ? (
                   <Skeleton variant="rounded" sx={{ height: 200 }} />
+                ) : statsQuery.isError ? (
+                  statsLoadError
                 ) : (
                   <CippCoverageHeatmap
                     rows={rows}
@@ -406,6 +439,8 @@ const Page = () => {
               <CardContent sx={{ pt: 0 }}>
                 {statsQuery.isFetching ? (
                   <Skeleton variant="rounded" sx={{ height: 120 }} />
+                ) : statsQuery.isError ? (
+                  statsLoadError
                 ) : problems.length === 0 ? (
                   <Typography
                     variant="body2"
@@ -494,7 +529,7 @@ const Page = () => {
                 title={tenant ? `Search Coverage - ${tenant}` : "Search Coverage"}
                 api={{
                   url: "/api/ListAuditLogCoverage",
-                  data: { tenantFilter: tenant, ...dateApiData },
+                  data: { ...tenantScope(tenant), ...dateApiData },
                   dataKey: "Results",
                 }}
                 simple={false}
@@ -512,7 +547,7 @@ const Page = () => {
 };
 
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout tenantGroupSupport={true}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 );

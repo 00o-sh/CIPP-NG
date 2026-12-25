@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Button, Divider, Stack } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry";
+import { Alert, Button, Divider, Stack } from "@mui/material";
 import { Grid } from "@mui/system";
 import { useForm, useFormState, useWatch } from "react-hook-form";
-import { RocketLaunch } from "@mui/icons-material";
 import { CippOffCanvas } from "./CippOffCanvas";
 import CippFormComponent from "./CippFormComponent";
+import { CippFormCondition } from "./CippFormCondition";
 import { CippFormTenantSelector } from "./CippFormTenantSelector";
 import { CippApiResults } from "./CippApiResults";
 import { ApiPostCall } from "../../api/ApiCall";
+import { CippQueueTracker } from "../CippTable/CippQueueTracker";
+import { usePermissions } from "../../hooks/use-permissions";
 
 const MODE_CONFIG = {
   DlpCompliancePolicy: {
@@ -41,6 +44,7 @@ const MODE_CONFIG = {
       "ListRetentionCompliancePolicy",
       "ListRetentionCompliancePolicyTemplates",
     ],
+    supportsPreservationLock: true,
     placeholder: `{
   "Name": "7-year Email Retention",
   "Comment": "Retain Exchange mail for 7 years",
@@ -87,6 +91,91 @@ const MODE_CONFIG = {
       ["disablemandatoryinoutlook", "true"]
     ]
   }
+}`,
+  },
+  SensitivityLabelPolicy: {
+    title: "Deploy Sensitivity Label Policy",
+    buttonLabel: "Deploy Label Policy",
+    postUrl: "/api/AddSensitivityLabelPolicy",
+    listTemplatesUrl: "/api/ListSensitivityLabelPolicyTemplates",
+    templateQueryKey: "ListSensitivityLabelPolicyTemplates-deploy-picker",
+    excludeTenantFilter: true,
+    relatedQueryKeys: ["ListSensitivityLabelPolicy-*", "ListSensitivityLabelPolicyTemplates*"],
+    templateLabelField: (option) => option.Name,
+    placeholder: `{
+  "Name": "Company Labels",
+  "Comment": "Published to all users",
+  "Labels": [
+    { "DisplayName": "Public" },
+    { "DisplayName": "Internal" },
+    { "DisplayName": "All Employees", "ParentDisplayName": "Confidential" }
+  ],
+  "ExchangeLocation": ["All"],
+  "AdvancedSettings": {
+    "defaultlabelid": { "DisplayName": "Internal" },
+    "outlookdefaultlabel": { "DisplayName": "Internal" },
+    "mandatory": "true",
+    "attachmentaction": "Automatic"
+  }
+}`,
+  },
+  AutoSensitivityLabelPolicy: {
+    title: "Deploy Auto-labeling Policy",
+    buttonLabel: "Deploy Auto-labeling Policy",
+    postUrl: "/api/AddAutoSensitivityLabelPolicy",
+    listTemplatesUrl: "/api/ListAutoSensitivityLabelPolicyTemplates",
+    templateQueryKey: "ListAutoSensitivityLabelPolicyTemplates-deploy-picker",
+    excludeTenantFilter: true,
+    relatedQueryKeys: [
+      "ListAutoSensitivityLabelPolicy-*",
+      "ListAutoSensitivityLabelPolicyTemplates*",
+    ],
+    templateLabelField: (option) => option.Name,
+    // The list rows are summaries; the template itself is in their JSON field.
+    templateToJson: (option) => option.JSON,
+    queuesDeploy: true,
+    noAllTenants: true,
+    helpText:
+      "A new policy is created in simulation, and its simulation starts. A deploy never turns a policy on: review the simulation once it has finished, then turn the policy on for each tenant on the Auto-labeling Policies page. On an existing policy, CIPP adds missing locations and rules. If a matching rule has a different condition, CIPP replaces the entire condition, including any edits made in Purview. The template can turn rules on or off, change the label and set which labels it replaces. If the policy is on, the change applies at once. The deploy runs in the background, one task per tenant: follow it with the queue tracker, and read each tenant's result in the logbook.",
+    placeholder: `{
+  "Name": "Auto-label regulated data as Restricted",
+  "Comment": "Simulation first; turn on per tenant after review.",
+  "ApplySensitivityLabel": { "DisplayName": "%RestrictedLabel%" },
+  "OverwriteLabel": false,
+  "ApplySensitivityLabelOverwriteWorkloads": "Exchange, SharePoint, OneDriveForBusiness",
+  "SharePointLocation": ["All"],
+  "OneDriveLocation": ["All"],
+  "Rules": [
+    {
+      "Name": "Regulated identifiers-SPO",
+      "Workload": "SharePoint",
+      "AdvancedRule": {
+        "Version": "1.0",
+        "Condition": {
+          "Operator": "And",
+          "SubConditions": [
+            {
+              "ConditionName": "ContentContainsSensitiveInformation",
+              "Value": [
+                {
+                  "Operator": "And",
+                  "Groups": [
+                    {
+                      "Name": "Default",
+                      "Operator": "Or",
+                      "Sensitivetypes": [
+                        { "Name": "Credit Card Number", "Mincount": 1, "Maxcount": -1, "Confidencelevel": "High" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
 }`,
   },
   SensitiveInfoType: {
@@ -140,6 +229,9 @@ export const CippDeployCompliancePolicyDrawer = ({
   const config = MODE_CONFIG[mode];
 
   const [drawerVisible, setDrawerVisible] = useState(false);
+  const [queueId, setQueueId] = useState(null);
+  const { checkPermissions } = usePermissions();
+  const canReadQueue = checkPermissions(["CIPP.Core.Read"]);
 
   const formControl = useForm({
     mode: "onChange",
@@ -148,26 +240,69 @@ export const CippDeployCompliancePolicyDrawer = ({
       TemplateList: null,
       PowerShellCommand: "",
       labelColor: "",
+      PreservationLock: false,
+      PreservationLockConfirmed: false,
     },
   });
 
   const { isValid } = useFormState({ control: formControl.control });
 
   const templateListVal = useWatch({ control: formControl.control, name: "TemplateList" });
+  const [policyJson, selectedTenants] = useWatch({
+    control: formControl.control,
+    name: ["PowerShellCommand", "selectedTenants"],
+    disabled: !config?.supportsPreservationLock,
+  });
+  const preservationLock = useWatch({ control: formControl.control, name: "PreservationLock" });
+  const preservationLockConfirmed = useWatch({
+    control: formControl.control,
+    name: "PreservationLockConfirmed",
+  });
+  const lockNotConfirmed = Boolean(
+    config?.supportsPreservationLock && preservationLock && !preservationLockConfirmed
+  );
+  const templateHoldsLock =
+    String(templateListVal?.value?.RestrictiveRetention).toLowerCase() === "true";
+
+  const templateToJson = config?.templateToJson;
 
   useEffect(() => {
     if (templateListVal?.value) {
-      formControl.setValue("PowerShellCommand", JSON.stringify(templateListVal.value));
+      formControl.setValue(
+        "PowerShellCommand",
+        templateToJson
+          ? templateToJson(templateListVal.value)
+          : JSON.stringify(templateListVal.value)
+      );
       if (config?.supportsLabelColor) {
         formControl.setValue("labelColor", extractLabelColor(templateListVal.value));
       }
     }
-  }, [templateListVal, formControl, config?.supportsLabelColor]);
+  }, [templateListVal, formControl, config?.supportsLabelColor, templateToJson]);
+
+  useEffect(() => {
+    if (config?.supportsPreservationLock) {
+      formControl.setValue("PreservationLockConfirmed", false);
+    }
+  }, [
+    config?.supportsPreservationLock,
+    formControl,
+    policyJson,
+    preservationLock,
+    selectedTenants,
+    templateListVal,
+  ]);
 
   const deployPolicy = ApiPostCall({
     urlFromData: true,
     relatedQueryKeys: config?.relatedQueryKeys ?? [],
+    onResult: (result) => {
+      if (config?.queuesDeploy && result?.Metadata?.QueueId) setQueueId(result.Metadata.QueueId);
+    },
   });
+  const submittedQueueId = config?.queuesDeploy
+    ? deployPolicy.data?.data?.Metadata?.QueueId
+    : null;
 
   useEffect(() => {
     if (deployPolicy.isSuccess) {
@@ -176,6 +311,8 @@ export const CippDeployCompliancePolicyDrawer = ({
         TemplateList: null,
         PowerShellCommand: "",
         labelColor: "",
+        PreservationLock: false,
+        PreservationLockConfirmed: false,
       });
     }
   }, [deployPolicy.isSuccess, formControl]);
@@ -185,9 +322,16 @@ export const CippDeployCompliancePolicyDrawer = ({
   }
 
   const handleSubmit = () => {
+    if (deployPolicy.isPending) return;
     formControl.trigger();
     if (!isValid) return;
-    const { labelColor, ...values } = formControl.getValues();
+    const { labelColor, PreservationLock, PreservationLockConfirmed, ...values } =
+      formControl.getValues();
+    if (config.supportsPreservationLock) {
+      if (PreservationLock === true && PreservationLockConfirmed !== true) return;
+      values.PreservationLock = PreservationLock === true;
+      if (values.PreservationLock) formControl.setValue("PreservationLockConfirmed", false);
+    }
     if (config.supportsLabelColor && labelColor) {
       // Merge the picked color into the JSON as the 'color' advanced setting; an explicit color
       // already typed into the JSON is overridden by the picker since it is the visible control.
@@ -212,15 +356,20 @@ export const CippDeployCompliancePolicyDrawer = ({
       TemplateList: null,
       PowerShellCommand: "",
       labelColor: "",
+      PreservationLock: false,
+      PreservationLockConfirmed: false,
     });
   };
 
   return (
     <>
+      {queueId && canReadQueue && (
+        <CippQueueTracker queueId={queueId} title={config.title} />
+      )}
       <PermissionButton
-        requiredPermissions={requiredPermissions}
+        {...(PermissionButton !== Button ? { requiredPermissions } : {})}
         onClick={() => setDrawerVisible(true)}
-        startIcon={<RocketLaunch />}
+        startIcon={<CippIcons.RocketLaunch />}
       >
         {buttonText ?? config.buttonLabel}
       </PermissionButton>
@@ -230,35 +379,44 @@ export const CippDeployCompliancePolicyDrawer = ({
         onClose={handleCloseDrawer}
         size="lg"
         footer={
-          <Stack direction="row" spacing={2} sx={{
-            justifyContent: "flex-start"
-          }}>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleSubmit}
-              disabled={deployPolicy.isLoading || !isValid}
-            >
-              {deployPolicy.isLoading
-                ? "Deploying..."
-                : deployPolicy.isSuccess
-                ? "Deploy Another"
-                : "Deploy"}
-            </Button>
-            <Button variant="outlined" onClick={handleCloseDrawer}>
-              Close
-            </Button>
+          <Stack spacing={2}>
+            <CippApiResults apiObject={deployPolicy} />
+            {submittedQueueId && <div>Queue ID {submittedQueueId}</div>}
+            <Stack direction="row" spacing={2} sx={{
+              justifyContent: "flex-start"
+            }}>
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={handleSubmit}
+                disabled={deployPolicy.isPending || !isValid || lockNotConfirmed}
+              >
+                {deployPolicy.isPending
+                  ? "Deploying..."
+                  : deployPolicy.isSuccess
+                  ? "Deploy Another"
+                  : "Deploy"}
+              </Button>
+              <Button variant="outlined" onClick={handleCloseDrawer}>
+                Close
+              </Button>
+            </Stack>
           </Stack>
         }
       >
         <Grid container spacing={2} sx={{ mb: 2 }}>
+          {config.helpText && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="info">{config.helpText}</Alert>
+            </Grid>
+          )}
           <Grid size={{ xs: 12 }}>
             <CippFormTenantSelector
               label="Select Tenants"
               formControl={formControl}
               name="selectedTenants"
               type="multiple"
-              allTenants={true}
+              allTenants={!config.noAllTenants}
               preselectedEnabled={true}
               validators={{ required: "At least one tenant must be selected" }}
             />
@@ -275,6 +433,7 @@ export const CippDeployCompliancePolicyDrawer = ({
               multiple={false}
               api={{
                 queryKey: config.templateQueryKey,
+                excludeTenantFilter: config.excludeTenantFilter,
                 labelField: config.templateLabelField ?? "name",
                 valueField: (option) => option,
                 url: config.listTemplatesUrl,
@@ -310,7 +469,45 @@ export const CippDeployCompliancePolicyDrawer = ({
             />
           </Grid>
 
-          <CippApiResults apiObject={deployPolicy} />
+          {config.supportsPreservationLock && (
+            <Grid size={{ xs: 12 }}>
+              {templateHoldsLock && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                  This template was captured from a policy with Preservation Lock. The lock is
+                  applied only if you turn on Apply Preservation Lock (permanent).
+                </Alert>
+              )}
+              <CippFormComponent
+                type="switch"
+                label="Apply Preservation Lock (permanent)"
+                name="PreservationLock"
+                formControl={formControl}
+              />
+              <CippFormCondition
+                field="PreservationLock"
+                compareType="is"
+                compareValue={true}
+                formControl={formControl}
+              >
+                <Alert severity="error" sx={{ my: 1 }}>
+                  Preservation Lock cannot be undone. Once it is set, nobody, including a Global
+                  Administrator, can disable or delete this policy, remove locations from it, or
+                  shorten its retention period, in any of the tenants selected above. On a new
+                  policy, Microsoft applies the lock only after the policy has finished
+                  distributing, so a second deploy with this switch on may be needed. On an existing
+                  policy, CIPP checks the enabled setting and retention rule settings in the
+                  template before locking the policy with its existing locations.
+                </Alert>
+                <CippFormComponent
+                  type="switch"
+                  label="I understand this cannot be undone"
+                  name="PreservationLockConfirmed"
+                  formControl={formControl}
+                  disabled={deployPolicy.isPending}
+                />
+              </CippFormCondition>
+            </Grid>
+          )}
         </Grid>
       </CippOffCanvas>
     </>

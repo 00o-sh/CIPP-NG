@@ -33,7 +33,11 @@ function New-ExoRequest {
 
         $ModuleVersion = '3.9.2',
         [switch]$AsApp,
-        [switch]$UseCertificate
+        [switch]$UseCertificate,
+        # Emit each page as @{ Value } as it arrives instead of returning every page at the end
+        [switch]$StreamPages,
+        # Send the body as given, for callers that have already filled in the tenant's variables
+        [switch]$SkipTextReplacement
     )
     if ((Get-AuthorisedRequest -TenantID $tenantid) -or $NoAuthCheck -eq $True) {
         if ($Compliance.IsPresent) {
@@ -41,9 +45,13 @@ function New-ExoRequest {
         } else {
             $Resource = 'https://outlook.office365.com'
         }
+        # Purview starts a simulation only with the delegated token of Connect-IPPSSession -EnableSearchOnlySession
+        $StartsSimulation = $Compliance.IsPresent -and $cmdlet -eq 'Set-AutoSensitivityLabelPolicy' -and $cmdParams.StartSimulation -eq $true
+        $TokenResource = if ($StartsSimulation) { 'https://dataservice.o365filtering.com' } else { $Resource }
+        $TokenAsApp = $AsApp.IsPresent -and -not $StartsSimulation
         # -UseCertificate authenticates the app with the SAM certificate instead of the
         # client secret: delegated (refresh token) by default, app-only with -AsApp
-        $token = Get-GraphToken -Tenantid $tenantid -scope "$Resource/.default" -AsApp:$AsApp.IsPresent -UseCertificate:$UseCertificate
+        $token = Get-GraphToken -Tenantid $tenantid -scope "$TokenResource/.default" -AsApp:$TokenAsApp -UseCertificate:$UseCertificate
 
         if ($cmdParams) {
             #if cmdParams is a pscustomobject, convert to hashtable, otherwise leave as is
@@ -57,9 +65,9 @@ function New-ExoRequest {
                 Parameters = $Params
             }
         }
-        $ExoBody = Get-CIPPTextReplacement -TenantFilter $tenantid -Text $ExoBody -EscapeForJson
+        if (-not $SkipTextReplacement) { $ExoBody = Get-CIPPTextReplacement -TenantFilter $tenantid -Text $ExoBody -EscapeForJson }
 
-        $Tenant = Get-Tenants -IncludeErrors | Where-Object { $_.defaultDomainName -eq $tenantid -or $_.customerId -eq $tenantid -or $_.initialDomainName -eq $tenantid } | Select-Object -First 1
+        $Tenant = @(Get-Tenants -IncludeErrors -TenantFilter $tenantid)[0]
         if (-not $Tenant -and $NoAuthCheck -eq $true) {
             $Tenant = [PSCustomObject]@{
                 customerId = $tenantid
@@ -103,16 +111,17 @@ function New-ExoRequest {
                 $URL = "$Resource/adminapi/$ApiVersion/$($tenant.customerId)/EXOBanner('AutogenSession')?Version=$ModuleVersion"
                 Invoke-CIPPRestMethod -ResponseHeadersVariable ComplianceHeaders -MaximumRedirection 0 -ErrorAction SilentlyContinue -Uri $URL -Headers $Headers -SkipHttpErrorCheck | Out-Null
                 $RedirectedHost = ([System.Uri]($ComplianceHeaders.Location | Select-Object -First 1)).Host
-                $RedirectedHostname = '{0}.ps.compliance.protection.outlook.com' -f ($RedirectedHost -split '\.' | Select-Object -First 1)
-                $Resource = "https://$($RedirectedHostname)"
-                try {
-                    $null = [System.Uri]$Resource
-                    $Tenant | Add-Member -MemberType NoteProperty -Name ComplianceUrl -Value $Resource
-                    $TenantTable = Get-CIPPTable -tablename 'Tenants'
-                    Add-CIPPAzDataTableEntity @TenantTable -Entity $Tenant -Force
-                } catch {
-                    Write-Error "Failed to get the Compliance URL for $($tenant.defaultDomainName), invalid URL - check the Anchor and try again."
-                    return
+                if ($RedirectedHost) {
+                    $RedirectedHostname = '{0}.ps.compliance.protection.outlook.com' -f ($RedirectedHost -split '\.' | Select-Object -First 1)
+                    $Resource = "https://$($RedirectedHostname)"
+                    try {
+                        $null = [System.Uri]$Resource
+                        $Tenant | Add-Member -MemberType NoteProperty -Name ComplianceUrl -Value $Resource
+                        $TenantTable = Get-CIPPTable -tablename 'Tenants'
+                        Add-CIPPAzDataTableEntity @TenantTable -Entity $Tenant -Force
+                    } catch {
+                        throw "Could not save the Microsoft Purview address for $($Tenant.defaultDomainName). Check CIPP storage and try again."
+                    }
                 }
             } else {
                 $Resource = $Tenant.ComplianceUrl
@@ -134,6 +143,14 @@ function New-ExoRequest {
 
                 Write-Information "POST [ $URL ] | tenant: $tenantid | cmdlet: $cmdlet"
                 Write-Verbose "Request Body: $ExoBody"
+                if ($StreamPages) {
+                    do {
+                        $Return = Invoke-CIPPRestMethod -Uri $URL -Method POST -Body $ExoBody -Headers $Headers -ContentType 'application/json; charset=utf-8'
+                        $URL = $Return.'@odata.nextLink'
+                        [PSCustomObject]@{ Value = $Return.value }
+                    } until ($null -eq $URL)
+                    return
+                }
                 $ReturnedData = do {
                     $ExoRequestParams = @{
                         Uri         = $URL
@@ -148,7 +165,7 @@ function New-ExoRequest {
                     $Return
                 } until ($null -eq $URL)
 
-                Write-Verbose "Response Headers: $($ResponseHeaders | ConvertTo-Json -Depth 5 -Compress)"
+                if ($VerbosePreference -ne 'SilentlyContinue') { Write-Verbose "Response Headers: $($ResponseHeaders | ConvertTo-Json -Depth 5 -Compress)" }
                 if ($ReturnedData.'@adminapi.warnings' -and $null -eq $ReturnedData.value) {
                     $ReturnedData.value = $ReturnedData.'@adminapi.warnings'
                 }
@@ -159,15 +176,27 @@ function New-ExoRequest {
                     $Message = if ($ReportedError.error.details.message) {
                         $ReportedError.error.details.message
                     } elseif ($ReportedError.error.innererror) {
-                        $ReportedError.error.innererror.internalException.message
+                        # Not every innererror carries an internalException; fall through to its own
+                        # message and then the top-level one rather than losing the body entirely.
+                        $ReportedError.error.innererror.internalException.message ?? $ReportedError.error.innererror.message ?? $ReportedError.error.message
                     } elseif ($ReportedError.error.message) { $ReportedError.error.message }
                 } catch { $Message = $_.ErrorDetails }
                 if ($null -eq $Message) { $Message = $ErrorMess }
+                # A tenant that never had a custom Exchange policy refuses policy writes until this has run; it applies slowly, so the write is not retried.
+                if (-not $Compliance.IsPresent -and $cmdlet -ne 'Enable-OrganizationCustomization' -and "$Message" -match 'Enable-OrganizationCustomization') {
+                    try {
+                        $null = New-ExoRequest -tenantid $tenantid -cmdlet 'Enable-OrganizationCustomization' -NoAuthCheck $NoAuthCheck -AsApp:$AsApp -UseCertificate:$UseCertificate
+                        Write-LogMessage -API 'ExoRequest' -tenant $tenantid -message "Turned on Exchange organization customization because $cmdlet needed it" -Sev 'Info'
+                        $Message = "$Message CIPP has now turned on organization customization for this tenant. It can take up to an hour to apply; try again after that."
+                    } catch {
+                        Write-LogMessage -API 'ExoRequest' -tenant $tenantid -message "Could not turn on Exchange organization customization for $cmdlet`: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
+                    }
+                }
                 throw $Message
             }
             return $ReturnedData.value
         }
     } else {
-        Write-Error (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Exchange request')
+        throw (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Exchange request')
     }
 }

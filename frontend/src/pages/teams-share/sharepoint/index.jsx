@@ -1,23 +1,11 @@
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Layout as DashboardLayout } from '../../../layouts/index'
+import { TabbedLayout } from '../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippIcons } from '../../../utils/icon-registry'
 import { CippTablePage } from '../../../components/CippComponents/CippTablePage.jsx'
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material'
-import {
-  Add,
-  AddToPhotos,
-  PersonAdd,
-  PersonRemove,
-  AdminPanelSettings,
-  NoAccounts,
-  Delete,
-  CleaningServices,
-  Assessment,
-  FolderShared,
-  Launch,
-  ManageAccounts,
-  PersonSearch,
-  RestoreFromTrash,
-  Settings,
-} from '@mui/icons-material'
 import Link from 'next/link'
 import { Stack } from '@mui/system'
 import { CippDataTable } from '../../../components/CippTable/CippDataTable'
@@ -33,6 +21,8 @@ import { CippSiteRecycleBinDialog } from '../../../components/CippComponents/Cip
 import { CippLibraryPermissionsDialog } from '../../../components/CippComponents/CippLibraryPermissionsDialog'
 import { CippCheckUserAccessDialog } from '../../../components/CippComponents/CippCheckUserAccessDialog'
 import { CippSharePointQuotaCard } from '../../../components/CippCards/CippSharePointQuotaCard'
+import { CippSharePointVersionCleanupFields } from '../../../components/CippComponents/CippSharePointVersionCleanupFields'
+import { tenantScope } from '../../../utils/tenant-selection'
 import {
   CippAnonymizedReportAlert,
   isReportAnonymized,
@@ -133,7 +123,7 @@ const VersionCleanupStatusModal = ({ row, tenantFilter, drawerVisible, setDrawer
   const statusApi = ApiGetCall({
     url: '/api/ListSPOVersionCleanup',
     data: {
-      tenantFilter: siteRow?.Tenant ?? tenantFilter,
+      ...tenantScope(siteRow?.Tenant ?? tenantFilter),
       SiteUrl: siteUrl,
     },
     queryKey: `SPOVersionCleanupStatus-${siteUrl}`,
@@ -167,15 +157,20 @@ const Page = () => {
     'Sharepoint.SiteRecycleBin.Read',
     'Sharepoint.SiteRecycleBin.ReadWrite',
   ])
+  const queryClient = useQueryClient()
+  const [refreshCount, setRefreshCount] = useState(0)
   const reportDB = useCippReportDB({
     apiUrl: '/api/ListSites?type=SharePointSiteUsage',
     queryKey: 'ListSites-SharePointSiteUsage',
-    cacheName: 'SharePointSiteUsage',
+    // The table reads SharePointSiteUsage, the storage bar SharePointUsageReport.
+    cacheName: ['SharePointSiteUsage', 'SharePointUsageReport'],
+    onSyncComplete: () => setRefreshCount((count) => count + 1),
     syncTitle: 'Sync SharePoint Sites Report',
     syncData: { Types: 'SharePointSiteUsage' },
     allowToggle: true,
     defaultCached: true,
     allowAllTenantSync: true,
+    serverPagination: true,
   })
 
   // Anonymization: M365 "conceal names in reports" hashes owner fields in Graph usage reports.
@@ -184,6 +179,7 @@ const Page = () => {
   const anonymizedReport = useReportAnonymized({
     url: reportDB.resolvedApiUrl,
     data: reportDB.resolvedApiData,
+    dataKey: reportDB.apiDataKey,
     queryKey: reportDB.resolvedQueryKey,
     check: (rows) => isReportAnonymized(rows, ['ownerPrincipalName', 'ownerDisplayName']),
   })
@@ -194,6 +190,7 @@ const Page = () => {
   const noUsageMetrics = useReportAnonymized({
     url: reportDB.resolvedApiUrl,
     data: reportDB.resolvedApiData,
+    dataKey: reportDB.apiDataKey,
     queryKey: reportDB.resolvedQueryKey,
     check: (rows) =>
       rows.length > 0 &&
@@ -205,11 +202,18 @@ const Page = () => {
       ),
   })
 
+  // The table's refresh button only reloads the table, so it is routed through here to reload
+  // the storage bar as well. Resetting (not refetching) keeps the page-by-page reload.
+  const refreshAll = () => {
+    setRefreshCount((count) => count + 1)
+    queryClient.resetQueries({ queryKey: [reportDB.resolvedQueryKey], exact: true })
+  }
+
   const actions = [
     {
       label: 'Add Member',
       type: 'POST',
-      icon: <PersonAdd />,
+      icon: <CippIcons.PersonAdd />,
       url: '/api/ExecSetSharePointMember',
       data: {
         groupId: 'ownerPrincipalName',
@@ -217,14 +221,14 @@ const Page = () => {
         URL: 'webUrl',
         SharePointType: 'rootWebTemplate',
       },
-      confirmText: 'Select the User to add and the site role to add them to.',
+      confirmText: 'Select the user(s) to add and the site role to add them to.',
       condition: () => canWriteSite,
       fields: [
         {
           type: 'autoComplete',
           name: 'user',
-          label: 'Select User',
-          multiple: false,
+          label: 'Select User(s)',
+          multiple: true,
           creatable: false,
           api: {
             url: '/api/ListGraphRequest',
@@ -264,7 +268,7 @@ const Page = () => {
     {
       label: 'Remove Member',
       type: 'POST',
-      icon: <PersonRemove />,
+      icon: <CippIcons.PersonRemove />,
       url: '/api/ExecSetSharePointMember',
       data: {
         groupId: 'ownerPrincipalName',
@@ -290,7 +294,7 @@ const Page = () => {
               data: {
                 SiteId: siteRow?.siteId,
                 SiteUrl: siteRow?.webUrl,
-                tenantFilter: siteRow?.Tenant ?? tenantFilter,
+                ...tenantScope(siteRow?.Tenant ?? tenantFilter),
               },
               queryKey: `SiteMembersPicker-${siteRow?.siteId}`,
               dataKey: 'Results',
@@ -323,7 +327,7 @@ const Page = () => {
     {
       label: 'Remove User From Site',
       type: 'POST',
-      icon: <NoAccounts />,
+      icon: <CippIcons.NoAccounts />,
       url: '/api/ExecRemoveSiteUser',
       data: {
         SiteUrl: 'webUrl',
@@ -347,7 +351,7 @@ const Page = () => {
               data: {
                 SiteId: siteRow?.siteId,
                 SiteUrl: siteRow?.webUrl,
-                tenantFilter: siteRow?.Tenant ?? tenantFilter,
+                ...tenantScope(siteRow?.Tenant ?? tenantFilter),
               },
               queryKey: `SiteMembersPicker-${siteRow?.siteId}`,
               dataKey: 'Results',
@@ -375,7 +379,7 @@ const Page = () => {
     {
       label: 'Revoke Sharing Links',
       type: 'POST',
-      icon: <FolderShared />,
+      icon: <CippIcons.FolderShared />,
       url: '/api/ExecBulkRemoveSharingLinks',
       data: {
         SiteUrl: 'webUrl',
@@ -403,7 +407,7 @@ const Page = () => {
     {
       label: 'Edit Site',
       type: 'POST',
-      icon: <Settings />,
+      icon: <CippIcons.Settings />,
       url: '/api/ExecSetSiteProperties',
       confirmText:
         'Edit site properties for [displayName]. Fields are prefilled with the current values.',
@@ -418,7 +422,7 @@ const Page = () => {
         const formatRow = (siteRow) => {
           const isGroupSite = siteRow?.rootWebTemplate === 'Group'
           const payload = {
-            tenantFilter: siteRow.Tenant ?? tenantFilter,
+            ...tenantScope(siteRow.Tenant ?? tenantFilter),
             SiteUrl: siteRow.webUrl,
             SharingCapability: v(formData.SharingCapability),
             DefaultSharingLinkType: v(formData.DefaultSharingLinkType),
@@ -449,6 +453,7 @@ const Page = () => {
           if (!isNaN(storageMax) && storageMax > 0) payload.StorageMaximumLevel = storageMax
           if (!isNaN(storageWarn) && storageWarn > 0) payload.StorageWarningLevel = storageWarn
           if (!isGroupSite && !formData.InheritVersionPolicyFromTenant) {
+            payload.ApplyToNewDocumentLibraries = true
             payload.EnableAutoExpirationVersionTrim = !!formData.EnableAutoExpirationVersionTrim
             if (!formData.EnableAutoExpirationVersionTrim) {
               payload.MajorVersionLimit = parseInt(formData.MajorVersionLimit ?? 0, 10)
@@ -465,9 +470,23 @@ const Page = () => {
       allowResubmit: true,
     },
     {
+      label: 'Block Copilot ingesting this site',
+      type: 'POST',
+      icon: <CippIcons.SearchOff />,
+      url: '/api/ExecSetSiteProperties',
+      data: {
+        SiteUrl: 'webUrl',
+        RestrictContentOrgWideSearch: true,
+      },
+      confirmText:
+        'Block Copilot from ingesting [displayName]? The site also stops showing in organisation-wide search for people who have not used it recently. This needs a Microsoft 365 Copilot or SharePoint Advanced Management licence in the tenant.',
+      condition: () => canWriteSite,
+      multiPost: false,
+    },
+    {
       label: 'Add Site Admin',
       type: 'POST',
-      icon: <AdminPanelSettings />,
+      icon: <CippIcons.AdminPanelSettings />,
       url: '/api/ExecSharePointPerms',
       data: {
         UPN: 'ownerPrincipalName',
@@ -507,7 +526,7 @@ const Page = () => {
     {
       label: 'Remove Site Admin',
       type: 'POST',
-      icon: <NoAccounts />,
+      icon: <CippIcons.NoAccounts />,
       url: '/api/ExecSharePointPerms',
       data: {
         UPN: 'ownerPrincipalName',
@@ -548,7 +567,7 @@ const Page = () => {
       // Read access is enough to open this: the dialog gates every change on write access,
       // so a read-only admin can still inspect who has what.
       label: 'Manage Permissions',
-      icon: <ManageAccounts />,
+      icon: <CippIcons.ManageAccounts />,
       condition: () => canReadSite,
       customComponent: (row, { drawerVisible, setDrawerVisible }) => (
         <CippLibraryPermissionsDialog
@@ -564,7 +583,7 @@ const Page = () => {
     {
       // Answers "does this person have access, and how" rather than "who holds permissions".
       label: 'Check User Access',
-      icon: <PersonSearch />,
+      icon: <CippIcons.PersonSearch />,
       condition: () => canReadSite,
       customComponent: (row, { drawerVisible, setDrawerVisible }) => (
         <CippCheckUserAccessDialog
@@ -580,10 +599,11 @@ const Page = () => {
     {
       label: 'Delete Site',
       type: 'POST',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       url: '/api/DeleteSharepointSite',
       data: {
         SiteId: 'siteId',
+        SiteUrl: 'webUrl',
       },
       confirmText:
         'Are you sure you want to delete this SharePoint site? Deleted sites can be restored from the Deleted Sites page for 93 days.',
@@ -607,9 +627,9 @@ const Page = () => {
       multiPost: false,
     },
     {
-      label: 'Start Version Cleanup Job',
+      label: 'Configure Version Cleanup…',
       type: 'POST',
-      icon: <CleaningServices />,
+      icon: <CippIcons.CleaningServices />,
       url: '/api/ExecSPOVersionCleanup',
       data: {
         SiteUrl: 'webUrl',
@@ -617,68 +637,25 @@ const Page = () => {
       confirmText:
         'Start a file version cleanup job for [displayName]. This will trim old file versions based on the selected mode.',
       condition: () => canWriteSite,
-      children: ({ formHook }) => (
-        <>
-          <CippFormComponent
-            type="radio"
-            name="BatchDeleteMode"
-            label="Cleanup Mode"
-            formControl={formHook}
-            options={[
-              { label: 'Sync Policy — apply site version policy to existing versions', value: '2' },
-              {
-                label: 'Delete Older Than Days — remove versions older than a set number of days',
-                value: '0',
-              },
-              { label: 'Count Limits — keep a maximum number of major versions', value: '1' },
-            ]}
+      children: ({ formHook, row }) => {
+        const single = Array.isArray(row) ? (row.length === 1 ? row[0] : null) : row
+        return (
+          <CippSharePointVersionCleanupFields
+            formHook={formHook}
+            tenantFilter={single?.Tenant ?? tenantFilter}
+            siteUrl={single?.webUrl}
           />
-          <CippFormCondition
-            field="BatchDeleteMode"
-            compareType="is"
-            compareValue="0"
-            formControl={formHook}
-          >
-            <CippFormComponent
-              type="number"
-              name="DeleteOlderThanDays"
-              label="Delete Versions Older Than (days)"
-              formControl={formHook}
-              validators={{
-                required: 'Please enter the number of days',
-                min: { value: 30, message: 'SharePoint requires at least 30 days' },
-              }}
-            />
-          </CippFormCondition>
-          <CippFormCondition
-            field="BatchDeleteMode"
-            compareType="is"
-            compareValue="1"
-            formControl={formHook}
-          >
-            <CippFormComponent
-              type="number"
-              name="MajorVersionLimit"
-              label="Maximum Major Versions to Keep"
-              formControl={formHook}
-              validators={{ required: 'Please enter the version limit' }}
-            />
-            <CippFormComponent
-              type="number"
-              name="MajorWithMinorVersionsLimit"
-              label="Major Versions That Keep Their Minor Versions"
-              formControl={formHook}
-              validators={{ required: 'Please enter the major-with-minor version limit' }}
-            />
-          </CippFormCondition>
-        </>
-      ),
+        )
+      },
       defaultvalues: {
         BatchDeleteMode: '2',
+        DeleteOlderThanDays: 90,
+        MajorVersionLimit: 50,
+        MajorWithMinorVersionsLimit: 0,
       },
       customDataformatter: (row, action, formData) => {
         const formatRow = (singleRow) => ({
-          tenantFilter: singleRow.Tenant ?? tenantFilter,
+          ...tenantScope(singleRow.Tenant ?? tenantFilter),
           SiteUrl: singleRow.webUrl,
           BatchDeleteMode: parseInt(formData.BatchDeleteMode, 10),
           DeleteOlderThanDays:
@@ -698,7 +675,7 @@ const Page = () => {
     },
     {
       label: 'Recycle Bin',
-      icon: <RestoreFromTrash />,
+      icon: <CippIcons.RestoreFromTrash />,
       condition: () => canReadRecycleBin,
       customComponent: (row, { drawerVisible, setDrawerVisible }) => (
         <CippSiteRecycleBinDialog
@@ -713,7 +690,7 @@ const Page = () => {
     },
     {
       label: 'Check Cleanup Job Status',
-      icon: <Assessment />,
+      icon: <CippIcons.Assessment />,
       condition: () => canReadSite,
       customComponent: (row, { drawerVisible, setDrawerVisible }) => (
         <VersionCleanupStatusModal
@@ -729,7 +706,26 @@ const Page = () => {
   ]
 
   const offCanvas = {
-    extendedInfoFields: ['displayName', 'description', 'webUrl'],
+    extendedInfoFields: [
+      'displayName',
+      'description',
+      'webUrl',
+      'ownerStatus',
+      'groupOwners',
+      'anonymousLinkCount',
+      'internalLinkCount',
+      'externalLinkCount',
+      'hubSiteName',
+      'teamsChannelType',
+      'externalSharing',
+      'sensitivityLabel',
+      'conditionalAccessPolicy',
+      'blockDownload',
+      'restrictedFromOrgSearch',
+      'pageViews',
+      'pagesVisited',
+      'storageGrowthSince',
+    ],
     actions: actions,
     children: (row) => (
       <CippDataTable
@@ -740,7 +736,7 @@ const Page = () => {
           data: {
             SiteId: row.siteId,
             SiteUrl: row.webUrl,
-            tenantFilter: tenantFilter,
+            ...tenantScope(tenantFilter),
           },
           dataKey: 'Results',
         }}
@@ -782,12 +778,20 @@ const Page = () => {
             link: '[webUrl]',
             external: true,
             target: '_blank',
-            icon: <Launch fontSize="small" />,
+            icon: <CippIcons.Launch />,
             multiPost: false,
             condition: (row) => Boolean(row?.webUrl),
           },
         ],
       },
+    },
+  ]
+
+  const siteFilters = [
+    {
+      filterName: 'Without an active owner',
+      value: [{ id: 'ownerStatus', value: 'No ' }],
+      type: 'column',
     },
   ]
 
@@ -797,10 +801,13 @@ const Page = () => {
     'displayName',
     'createdDateTime',
     'ownerPrincipalName',
+    'ownerStatus',
     'lastActivityDate',
     'fileCount',
     'storageUsedInGigabytes',
     'storageAllocatedInGigabytes',
+    'storageGrowthInGigabytes',
+    'anonymousLinkCount',
     'reportRefreshDate',
     'webUrl',
     ...reportDB.cacheColumns.filter((c) => c !== 'Tenant'),
@@ -810,13 +817,13 @@ const Page = () => {
     <Stack direction="row" spacing={1} sx={{
       alignItems: "center"
     }}>
-      <Button component={Link} href="/teams-share/sharepoint/add-site" startIcon={<Add />}>
+      <Button component={Link} href="/teams-share/sharepoint/add-site" startIcon={<CippIcons.Add />}>
         Add Site
       </Button>
       <Button
         component={Link}
         href="/teams-share/sharepoint/bulk-add-site"
-        startIcon={<AddToPhotos />}
+        startIcon={<CippIcons.AddToPhotos />}
       >
         Bulk Add Sites
       </Button>
@@ -829,16 +836,19 @@ const Page = () => {
         title={pageTitle}
         apiUrl={reportDB.resolvedApiUrl}
         apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
         queryKey={reportDB.resolvedQueryKey}
         actions={actions}
         offCanvas={offCanvas}
         simpleColumns={simpleColumns}
+        filters={siteFilters}
         subTables={librarySubTables}
         cardButton={pageActions}
         dataSourceControls={reportDB.controls}
+        refreshFunction={refreshAll}
         tableFilter={
           <>
-            <CippSharePointQuotaCard />
+            <CippSharePointQuotaCard live={!reportDB.useReportDB} refreshCount={refreshCount} />
             <CippAnonymizedReportAlert show={anonymizedReport}>
               Site owner names in this report are pseudo-anonymised because Microsoft 365 report
               anonymization is enabled for this tenant. Re-sync the SharePoint Sites report after
@@ -859,6 +869,10 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={true}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
 
 export default Page

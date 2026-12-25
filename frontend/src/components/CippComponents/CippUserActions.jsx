@@ -1,38 +1,22 @@
 import { useEffect } from 'react'
-import { EyeIcon, MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
-import {
-  Archive,
-  Clear,
-  CloudDone,
-  ContentCopy,
-  Edit,
-  Email,
-  ForwardToInbox,
-  GroupAdd,
-  Launch,
-  LockClock,
-  LockPerson,
-  LockReset,
-  MeetingRoom,
-  Password,
-  PersonOff,
-  PhonelinkLock,
-  PhonelinkSetup,
-  Refresh,
-  Shortcut,
-  EditAttributes,
-  CloudSync,
-  Share,
-} from '@mui/icons-material'
+import { CippIcons } from '../../utils/icon-registry'
 import { getCippLicenseTranslation } from '../../utils/get-cipp-license-translation'
 import { useSettings } from '../../hooks/use-settings.js'
 import { usePermissions } from '../../hooks/use-permissions'
 import { Tooltip, Box, Divider, Typography, Alert, Skeleton, Link, IconButton } from '@mui/material'
 import CippFormComponent from './CippFormComponent'
 import { MfaVerifyForm } from './CippMfaVerifyForm'
+import { CippSharedMailboxLicenseAlert } from './CippSharedMailboxLicenseAlert'
+import {
+  oneDriveShortcutDefaults,
+  oneDriveShortcutFields,
+} from '../../utils/onedrive-copy-fields'
 import { CippFormCondition } from './CippFormCondition'
 import { useWatch } from 'react-hook-form'
 import { ApiGetCall } from '../../api/ApiCall'
+import { isMultiTenant, tenantScope } from '../../utils/tenant-selection'
+import { BEC_WINDOW_FIELDS, becInvestigateRequest } from '../../utils/bec-objectives'
+import { getRowTenant } from '../../utils/resolve-row-templates'
 
 // Separate component for Manage Licenses form to avoid hook issues
 const ManageLicensesForm = ({ formControl, tenant }) => {
@@ -190,17 +174,17 @@ const ManageLicensesForm = ({ formControl, tenant }) => {
 
 // Separate component for the Temporary Access Pass form so it can query the tenant's
 // TAP policy to validate the allowed lifetime range and enforce one-time use when forced
-const TemporaryAccessPassForm = ({ formControl, row }) => {
+export const TemporaryAccessPassForm = ({ formControl, row }) => {
   const tenantFilter = useSettings().currentTenant
   const rowData = Array.isArray(row) ? row[0] : row
-  const tenant = tenantFilter === 'AllTenants' && rowData?.Tenant ? rowData.Tenant : tenantFilter
+  const tenant = isMultiTenant(tenantFilter) && rowData?.Tenant ? rowData.Tenant : tenantFilter
 
   const tapPolicy = ApiGetCall({
     url: '/api/ListGraphRequest',
     data: {
       Endpoint:
         'policies/authenticationMethodsPolicy/authenticationMethodConfigurations/TemporaryAccessPass',
-      tenantFilter: tenant,
+      ...tenantScope(tenant),
     },
     queryKey: `TAPPolicy-${tenant}`,
   })
@@ -242,7 +226,7 @@ const TemporaryAccessPassForm = ({ formControl, row }) => {
                   onClick={() => tapPolicy.refetch()}
                   disabled={tapPolicy.isFetching}
                 >
-                  <Refresh fontSize="small" />
+                  <CippIcons.Refresh fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
@@ -307,6 +291,13 @@ const TemporaryAccessPassForm = ({ formControl, row }) => {
         dateTimeType="datetime"
         formControl={formControl}
       />
+      <CippFormComponent
+        type="switch"
+        name="generatePwPushLink"
+        label="Generate PwPush link"
+        helperText="Returns a PwPush link instead of the plain TAP so it can be shared securely. Requires the PwPush integration to be enabled; falls back to the plain TAP if the link cannot be created."
+        formControl={formControl}
+      />
     </>
   )
 }
@@ -315,7 +306,7 @@ const TemporaryAccessPassForm = ({ formControl, row }) => {
 export const OutOfOfficeForm = ({ formControl, row }) => {
   const tenantFilter = useSettings().currentTenant
   const rowData = Array.isArray(row) ? row[0] : row
-  const tenant = tenantFilter === 'AllTenants' && rowData?.Tenant ? rowData.Tenant : tenantFilter
+  const tenant = isMultiTenant(tenantFilter) && rowData?.Tenant ? rowData.Tenant : tenantFilter
   // Only prefill for a single selected user; with multiple users there is no single current value
   const singleUserUpn =
     (!Array.isArray(row) || row.length === 1) && rowData?.userPrincipalName
@@ -324,7 +315,7 @@ export const OutOfOfficeForm = ({ formControl, row }) => {
 
   const currentOoO = ApiGetCall({
     url: '/api/ListOoO',
-    data: { UserId: singleUserUpn, tenantFilter: tenant },
+    data: { UserId: singleUserUpn, ...tenantScope(tenant) },
     queryKey: `ListOoO-${singleUserUpn}-${tenant}`,
     waiting: !!singleUserUpn,
   })
@@ -519,11 +510,45 @@ export const OutOfOfficeForm = ({ formControl, row }) => {
   )
 }
 
+// On-premises attributes Microsoft documents as clearable on cloud-only users once directory sync is gone:
+// https://learn.microsoft.com/entra/identity/hybrid/connect/tshoot-clear-on-premises-attributes
+const onPremAttributeOptions = [
+  {
+    label: 'Immutable ID (onPremisesImmutableId)',
+    value: 'onPremisesImmutableId',
+  },
+  {
+    label: 'Distinguished Name (onPremisesDistinguishedName)',
+    value: 'onPremisesDistinguishedName',
+  },
+  {
+    label: 'Domain Name (onPremisesDomainName)',
+    value: 'onPremisesDomainName',
+  },
+  {
+    label: 'SAM Account Name (onPremisesSamAccountName)',
+    value: 'onPremisesSamAccountName',
+  },
+  {
+    label: 'Security Identifier (onPremisesSecurityIdentifier)',
+    value: 'onPremisesSecurityIdentifier',
+  },
+  {
+    label: 'User Principal Name (onPremisesUserPrincipalName)',
+    value: 'onPremisesUserPrincipalName',
+  },
+  {
+    label: 'Object Identifier (onPremisesObjectIdentifier)',
+    value: 'onPremisesObjectIdentifier',
+  },
+]
+
 export const useCippUserActions = () => {
   const tenant = useSettings().currentTenant
 
   const { checkPermissions } = usePermissions()
   const canWriteUser = checkPermissions(['Identity.User.ReadWrite'])
+  const canWriteDirectory = checkPermissions(['Tenant.Directory.ReadWrite'])
   const canWriteMailbox = checkPermissions(['Exchange.Mailbox.ReadWrite'])
   const canWriteGroup = checkPermissions(['Identity.Group.ReadWrite'])
 
@@ -534,7 +559,7 @@ export const useCippUserActions = () => {
       link: '/identity/administration/users/user?userId=[id]',
       pinned: true,
       multiPost: false,
-      icon: <EyeIcon />,
+      icon: <CippIcons.EyeIcon />,
       color: 'success',
     },
     {
@@ -542,8 +567,26 @@ export const useCippUserActions = () => {
       label: 'Edit User',
       link: '/identity/administration/users/user/edit?userId=[id]',
       pinned: true,
-      icon: <Edit />,
+      icon: <CippIcons.Edit />,
       color: 'success',
+      target: '_self',
+      condition: () => canWriteUser,
+    },
+    {
+      label: 'Exchange Settings',
+      link: '/identity/administration/users/user/exchange?userId=[id]',
+      pinned: true,
+      icon: <CippIcons.Mail />,
+      color: 'success',
+      target: '_self',
+    },
+    {
+      label: 'Offboard User',
+      link: '/identity/administration/offboarding-wizard?tenantFilter=[Tenant]&users=[userPrincipalName]',
+      pinned: true,
+      multiPost: false,
+      icon: <CippIcons.PersonOff />,
+      color: 'warning',
       target: '_self',
       condition: () => canWriteUser,
     },
@@ -551,7 +594,7 @@ export const useCippUserActions = () => {
       label: 'View in Entra',
       link: 'https://entra.microsoft.com/[Tenant]/#view/Microsoft_AAD_UsersAndTenants/UserProfileMenuBlade/~/overview/userId/[id]',
       pinned: true,
-      icon: <Launch />,
+      icon: <CippIcons.Launch />,
       color: 'info',
       target: '_blank',
       multiPost: false,
@@ -560,7 +603,7 @@ export const useCippUserActions = () => {
     {
       label: 'Create Template from User',
       type: 'POST',
-      icon: <ContentCopy />,
+      icon: <CippIcons.ContentCopy />,
       url: '/api/AddUserDefaults',
       fields: [
         {
@@ -584,7 +627,7 @@ export const useCippUserActions = () => {
           })) || []
         const primDomain = user.userPrincipalName?.split('@')[1] || ''
         return {
-          tenantFilter: tenant,
+          ...tenantScope(tenant),
           templateName: formData.templateName,
           defaultForTenant: formData.defaultForTenant || false,
           sourceUserId: user.id,
@@ -609,20 +652,27 @@ export const useCippUserActions = () => {
       condition: () => canWriteUser,
     },
     {
-      //tested
-      label: 'Research Compromised Account',
-      type: 'GET',
-      icon: <MagnifyingGlassIcon />,
-      link: '/identity/administration/users/user/bec?userId=[id]',
+      // Queues one BEC run per selected user (bulk-capable); results land on
+      // the BEC Reports page
+      label: 'BEC Remediation',
+      type: 'POST',
+      url: '/api/ExecBECBulkCheck',
+      icon: <CippIcons.MagnifyingGlassIcon />,
+      data: { UserIds: 'id' },
+      multiPost: true,
+      bulkFilterEligible: true,
+      fields: BEC_WINDOW_FIELDS,
+      customDataformatter: (row, _action, formData) =>
+        becInvestigateRequest(row, 'id', getRowTenant(row, tenant), formData),
       confirmText:
-        'Are you sure you want to research if [userPrincipalName] is a compromised account?',
-      multiPost: false,
+        'Queue a Business Email Compromise investigation for the selected users? Each run is kept; see the Business Email Compromise page under Identity.',
+      condition: (row) => row.userType !== 'Guest',
     },
     {
       //tested
       label: 'Create Temporary Access Pass',
       type: 'POST',
-      icon: <Password />,
+      icon: <CippIcons.Key />,
       url: '/api/ExecCreateTAP',
       data: { ID: 'userPrincipalName' },
       children: ({ formHook, row }) => <TemporaryAccessPassForm formControl={formHook} row={row} />,
@@ -636,7 +686,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Re-require MFA registration',
       type: 'POST',
-      icon: <PhonelinkSetup />,
+      icon: <CippIcons.PhonelinkSetup />,
       url: '/api/ExecResetMFA',
       data: { ID: 'userPrincipalName' },
       confirmText: 'Are you sure you want to reset MFA for [userPrincipalName]?',
@@ -647,7 +697,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Send MFA Push',
       type: 'POST',
-      icon: <PhonelinkLock />,
+      icon: <CippIcons.PhonelinkLock />,
       url: '/api/ExecSendPush',
       data: { UserEmail: 'userPrincipalName' },
       children: ({ formHook, row }) => <MfaVerifyForm formControl={formHook} row={row} />,
@@ -658,7 +708,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Set Per-User MFA',
       type: 'POST',
-      icon: <LockPerson />,
+      icon: <CippIcons.Fingerprint />,
       url: '/api/ExecPerUserMFA',
       data: { userId: 'id', userPrincipalName: 'userPrincipalName' },
       fields: [
@@ -684,7 +734,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Convert Mailbox',
       type: 'POST',
-      icon: <Email />,
+      icon: <CippIcons.SwapHoriz />,
       url: '/api/ExecConvertMailbox',
       data: { ID: 'userPrincipalName' },
       fields: [
@@ -700,6 +750,7 @@ export const useCippUserActions = () => {
           ],
           validators: { required: 'Please select a mailbox type' },
         },
+        { name: 'sharedMailboxLicenseWarning', component: CippSharedMailboxLicenseAlert },
       ],
       confirmText: 'Pick the type of mailbox you want to convert [userPrincipalName] to:',
       multiPost: false,
@@ -709,7 +760,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Enable Online Archive',
       type: 'POST',
-      icon: <Archive />,
+      icon: <CippIcons.Archive />,
       url: '/api/ExecEnableArchive',
       data: { ID: 'userPrincipalName' },
       confirmText: 'Are you sure you want to enable the online archive for [userPrincipalName]?',
@@ -720,7 +771,7 @@ export const useCippUserActions = () => {
       //tested
       label: 'Set Out of Office',
       type: 'POST',
-      icon: <MeetingRoom />,
+      icon: <CippIcons.MeetingRoom />,
       url: '/api/ExecSetOoO',
       data: {
         userId: 'userPrincipalName',
@@ -736,7 +787,7 @@ export const useCippUserActions = () => {
     {
       label: 'Add to Group',
       type: 'POST',
-      icon: <GroupAdd />,
+      icon: <CippIcons.GroupAdd />,
       url: '/api/EditGroup',
       customDataformatter: (row, action, formData) => {
         // Build the member list from selected users
@@ -772,7 +823,7 @@ export const useCippUserActions = () => {
 
         return selectedGroups.map((group) => ({
           addMember: addMember,
-          tenantFilter: tenant,
+          ...tenantScope(tenant),
           groupId: group,
         }))
       },
@@ -813,7 +864,7 @@ export const useCippUserActions = () => {
       label: 'Manage Licenses',
       type: 'POST',
       url: '/api/ExecBulkLicense',
-      icon: <CloudDone />,
+      icon: <CippIcons.CardMembership />,
       data: { userIds: 'id' },
       multiPost: true,
       allowResubmit: true,
@@ -827,7 +878,7 @@ export const useCippUserActions = () => {
       label: 'Disable Email Forwarding',
       type: 'POST',
       url: '/api/ExecEmailForward',
-      icon: <ForwardToInbox />,
+      icon: <CippIcons.ForwardToInbox />,
       data: {
         username: 'userPrincipalName',
         userid: 'userPrincipalName',
@@ -840,7 +891,7 @@ export const useCippUserActions = () => {
     {
       label: 'Pre-provision OneDrive',
       type: 'POST',
-      icon: <CloudDone />,
+      icon: <CippIcons.CloudDone />,
       url: '/api/ExecOneDriveProvision',
       data: { UserPrincipalName: 'userPrincipalName' },
       confirmText: 'Are you sure you want to pre-provision OneDrive for [userPrincipalName]?',
@@ -850,7 +901,7 @@ export const useCippUserActions = () => {
     {
       label: 'Set OneDrive External Sharing',
       type: 'POST',
-      icon: <Share />,
+      icon: <CippIcons.Share />,
       url: '/api/ExecSetOneDriveSharing',
       data: { UPN: 'userPrincipalName' },
       fields: [
@@ -885,37 +936,39 @@ export const useCippUserActions = () => {
     {
       label: 'Add OneDrive Shortcut',
       type: 'POST',
-      icon: <Shortcut />,
+      icon: <CippIcons.Shortcut />,
       url: '/api/ExecOneDriveShortCut',
       data: {
         username: 'userPrincipalName',
         userid: 'id',
       },
-      fields: [
-        {
-          type: 'autoComplete',
-          name: 'siteUrl',
-          label: 'Select a Site',
-          multiple: false,
-          creatable: true,
-          validators: { required: 'Please select or enter a SharePoint site URL' },
-          api: {
-            url: '/api/ListSites',
-            data: { type: 'SharePointSiteUsage', URLOnly: true },
-            labelField: 'webUrl',
-            valueField: 'webUrl',
-            queryKey: `sharepointSites-${tenant}`,
-          },
-        },
-      ],
-      confirmText: 'Select a SharePoint site to create a shortcut for:',
+      defaultvalues: oneDriveShortcutDefaults,
+      fields: oneDriveShortcutFields,
+      confirmText: 'Select a SharePoint site and where to create the OneDrive shortcut:',
+      // One request for all selected users: the backend attempts every user and reports each
+      // failure in place, so a bulk rollout does not stop at the first user that already has it.
+      multiPost: true,
+      allowResubmit: true,
+      condition: () => canWriteUser,
+    },
+    {
+      label: 'Migrate OneDrive Shortcuts',
+      type: 'POST',
+      icon: <CippIcons.FolderOpen />,
+      url: '/api/ExecMigrateOneDriveShortCuts',
+      data: {
+        username: 'userPrincipalName',
+        userid: 'id',
+      },
+      confirmText:
+        'Migrate root OneDrive shortcuts for [userPrincipalName] into the Shortcuts folder?',
       multiPost: false,
       condition: () => canWriteUser,
     },
     {
       label: 'Set Sign In State',
       type: 'POST',
-      icon: <LockPerson />,
+      icon: <CippIcons.LockPerson />,
       url: '/api/ExecDisableUser',
       data: { ID: 'id' },
       // Pre-select the current sign-in state; leave unselected when the
@@ -961,7 +1014,7 @@ export const useCippUserActions = () => {
     {
       label: 'Reset Password',
       type: 'POST',
-      icon: <LockReset />,
+      icon: <CippIcons.LockReset />,
       url: '/api/ExecResetPass',
       data: {
         ID: 'userPrincipalName',
@@ -983,7 +1036,7 @@ export const useCippUserActions = () => {
     {
       label: 'Require Password Change at Next Logon',
       type: 'POST',
-      icon: <Password />,
+      icon: <CippIcons.Password />,
       url: '/api/ExecRequirePasswordChange',
       data: {
         ID: 'id',
@@ -996,7 +1049,7 @@ export const useCippUserActions = () => {
     {
       label: 'Set Password Expiration',
       type: 'POST',
-      icon: <LockClock />,
+      icon: <CippIcons.LockClock />,
       url: '/api/ExecPasswordNeverExpires',
       data: { userId: 'id', userPrincipalName: 'userPrincipalName' },
       fields: [
@@ -1017,22 +1070,48 @@ export const useCippUserActions = () => {
       condition: () => canWriteUser,
     },
     {
-      label: 'Clear Immutable ID',
+      label: 'Clear On-Premises Attributes',
       type: 'POST',
-      icon: <Clear />,
-      url: '/api/ExecClrImmId',
+      icon: <CippIcons.Clear />,
+      url: '/api/ExecClrOnPremAttributes',
       data: {
         ID: 'id',
       },
-      confirmText: 'Are you sure you want to clear the Immutable ID for [userPrincipalName]?',
+      // Everything pre-selected: after a move to cloud-only the documented advice is to clear the whole set
+      defaultvalues: { Attributes: onPremAttributeOptions },
+      fields: [
+        {
+          type: 'autoComplete',
+          name: 'Attributes',
+          label: 'Attributes to clear',
+          multiple: true,
+          creatable: false,
+          options: onPremAttributeOptions,
+          validators: { required: 'Select at least one attribute' },
+        },
+      ],
+      confirmText:
+        'Clear the selected on-premises attributes for [userPrincipalName]? Only cloud-only accounts can be updated. The previous values are written to the log.',
       multiPost: false,
-      condition: (row) => !row?.onPremisesSyncEnabled && row?.onPremisesImmutableId && canWriteUser,
+      // Cloud-only accounts that still carry something left over from directory sync
+      condition: (row) =>
+        !row?.onPremisesSyncEnabled &&
+        !!(
+          row?.onPremisesImmutableId ||
+          row?.OnPremisesImmutableId ||
+          row?.onPremisesDistinguishedName ||
+          row?.onPremisesDomainName ||
+          row?.onPremisesSamAccountName ||
+          row?.onPremisesSecurityIdentifier ||
+          row?.onPremisesUserPrincipalName
+        ) &&
+        canWriteUser,
     },
     {
       label: 'Set Source of Authority',
       type: 'POST',
       url: '/api/ExecSetCloudManaged',
-      icon: <CloudSync />,
+      icon: <CippIcons.CloudSync />,
       data: {
         ID: 'id',
         displayName: 'displayName',
@@ -1091,7 +1170,7 @@ export const useCippUserActions = () => {
     {
       label: 'Reprocess License Assignments',
       type: 'POST',
-      icon: <CloudDone />,
+      icon: <CippIcons.Autorenew />,
       url: '/api/ExecReprocessUserLicenses',
       data: { ID: 'id', userPrincipalName: 'userPrincipalName' },
       confirmText:
@@ -1102,7 +1181,7 @@ export const useCippUserActions = () => {
     {
       label: 'Revoke all user sessions',
       type: 'POST',
-      icon: <PersonOff />,
+      icon: <CippIcons.PersonOff />,
       url: '/api/ExecRevokeSessions',
       data: { ID: 'id', Username: 'userPrincipalName' },
       confirmText: 'Are you sure you want to revoke all sessions for [userPrincipalName]?',
@@ -1110,18 +1189,36 @@ export const useCippUserActions = () => {
       condition: () => canWriteUser,
     },
     {
+      label: 'Enable Hard Deletion Protection (Preview)',
+      type: 'POST',
+      icon: <CippIcons.Shield />,
+      url: '/api/ExecHardDeleteProtection',
+      data: { ID: 'id', Type: '!users', displayName: 'userPrincipalName' },
+      confirmText:
+        'Enable hard deletion protection for [userPrincipalName]? Once soft deleted, the user cannot be permanently deleted for seven days. This protection cannot be removed after it is enabled.',
+      multiPost: false,
+      condition: (row) => canWriteDirectory && row?.isHardDeleteProtectionEnabled !== true,
+    },
+    {
       label: 'Delete User',
       type: 'POST',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       url: '/api/RemoveUser',
-      data: { ID: 'id', userPrincipalName: 'userPrincipalName' },
-      confirmText: 'Are you sure you want to delete [userPrincipalName]?',
+      data: {
+        ID: 'id',
+        userPrincipalName: 'userPrincipalName',
+        onPremisesSyncEnabled: 'onPremisesSyncEnabled',
+      },
+      confirmText: (row) =>
+        (Array.isArray(row) ? row : [row]).some((r) => r?.onPremisesSyncEnabled === true)
+          ? 'Are you sure you want to delete [userPrincipalName]? Accounts synced from on-premises Active Directory come back at the next sync: delete them in AD or remove them from the sync scope instead.'
+          : 'Are you sure you want to delete [userPrincipalName]?',
       multiPost: false,
       condition: () => canWriteUser,
     },
     {
       label: 'Edit Properties',
-      icon: <EditAttributes />,
+      icon: <CippIcons.EditAttributes />,
       multiPost: true,
       noConfirm: true,
       customFunction: (users, action, formData) => {
@@ -1143,6 +1240,13 @@ export const useCippUserActions = () => {
       },
       condition: () => canWriteUser,
     },
+    {
+      label: 'Re-onboard user',
+      link: '/identity/administration/onboarding-wizard?users=[userPrincipalName]',
+      icon: <CippIcons.PersonAdd />,
+      multiPost: false,
+      condition: () => canWriteUser,
+    },
   ]
 }
 
@@ -1154,3 +1258,9 @@ export const CippUserActions = () => {
 }
 
 export default CippUserActions
+
+export const actionSearch = {
+  page: '/identity/administration/users/user',
+  idParam: 'userId',
+  useActions: useCippUserActions,
+}

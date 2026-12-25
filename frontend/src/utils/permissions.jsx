@@ -1,5 +1,7 @@
 import Button from '@mui/material/Button'
+import Tooltip from '@mui/material/Tooltip'
 import { usePermissions } from '../hooks/use-permissions.js'
+import { matchPattern } from './permission-rules'
 /**
  * Permission Helper Utilities
  *
@@ -33,14 +35,10 @@ export const hasPermission = (userPermissions, requiredPermissions) => {
         return true
       }
 
-      // Pattern matching - check if required permission contains wildcards
+      // Pattern matching - matchPattern escapes every regex metacharacter and treats
+      // * as the only wildcard, mirroring PowerShell -like on the backend.
       if (requiredPerm.includes('*')) {
-        // Convert wildcard pattern to regex
-        const regexPattern = requiredPerm
-          .replace(/\./g, '\\.') // Escape dots
-          .replace(/\*/g, '.*') // Convert * to .*
-        const regex = new RegExp(`^${regexPattern}$`)
-        return regex.test(userPerm)
+        return matchPattern(requiredPerm, userPerm)
       }
 
       return false
@@ -184,6 +182,23 @@ export const PermissionButton = ({
 
   if (!hasRequiredAccess && hideIfNoAccess) {
     return null
+  }
+
+  if (!hasRequiredAccess && isAuthenticated) {
+    const needed = [
+      ...requiredPermissions.map((permission) => `the ${permission} permission`),
+      ...requiredRoles.map((role) => `the ${role} role`),
+    ].join(' or ')
+    // a disabled button fires no pointer events, so the span carries the tooltip
+    return (
+      <Tooltip title={`Requires ${needed}`}>
+        <span>
+          <Button {...buttonProps} disabled>
+            {children}
+          </Button>
+        </span>
+      </Tooltip>
+    )
   }
 
   return (

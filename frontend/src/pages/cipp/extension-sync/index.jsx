@@ -1,7 +1,7 @@
 import { Layout as DashboardLayout } from "../../../layouts/index";
+import { CippIcons } from "../../../utils/icon-registry"
 import { CippTablePage } from "../../../components/CippComponents/CippTablePage.jsx";
 import { Button } from "@mui/material";
-import { Refresh } from "@mui/icons-material";
 
 const Page = () => {
   const pageTitle = "Extension Sync";
@@ -10,9 +10,6 @@ const Page = () => {
     <CippTablePage
       title={pageTitle}
       apiUrl="/api/ListExtensionSync"
-      apiData={{
-        TenantFilter: "TenantFilter", // Added for tenant-specific filtering
-      }}
       apiDataKey="Results"
       queryKey="ExtensionSyncReport"
       simpleColumns={[
@@ -26,7 +23,7 @@ const Page = () => {
       ]}
       cardButton={
         <Button
-          startIcon={<Refresh />}
+          startIcon={<CippIcons.Refresh />}
           onClick={() => {
             /* Developer Note: Implement refresh functionality to refetch data */
           }}
@@ -38,6 +35,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

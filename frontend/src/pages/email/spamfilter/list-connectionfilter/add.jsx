@@ -29,7 +29,7 @@ const AddPolicy = () => {
     <CippFormPage
       formControl={formControl}
       queryKey="AddConnectionFilter"
-      title="Add Connection Filter"
+      title="Connection Filter"
       backButtonTitle="Connection Filter Overview"
       postUrl="/api/AddConnectionFilter"
     >
@@ -84,6 +84,6 @@ const AddPolicy = () => {
   );
 };
 
-AddPolicy.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+AddPolicy.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default AddPolicy;

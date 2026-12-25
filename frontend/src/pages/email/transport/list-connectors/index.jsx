@@ -1,19 +1,51 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { TabbedLayout } from "../../../../layouts/TabbedLayout";
+import tabOptions from "./tabOptions.json";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { Book, Check, Block, Delete } from "@mui/icons-material";
 import { CippAddConnectorDrawer } from "../../../../components/CippComponents/CippAddConnectorDrawer";
+import { CippConnectorDrawer } from "../../../../components/CippComponents/CippConnectorDrawer";
+import { useCippReportDB } from "../../../../components/CippComponents/CippReportDBControls";
 
 const Page = () => {
   const pageTitle = "Connector List";
   const cardButtonPermissions = ["Exchange.Connector.ReadWrite"];
 
+  const reportDB = useCippReportDB({
+    apiUrl: "/api/ListExchangeConnectors",
+    queryKey: "Connector List",
+    cacheName: ["ExoInboundConnector", "ExoOutboundConnector"],
+    syncTitle: "Sync Connectors",
+    allowToggle: true,
+    defaultCached: false,
+    allowAllTenantSync: true,
+    serverPagination: true,
+    cacheColumns: [],
+  });
+
   const actions = [
+    {
+      label: "Edit Connector",
+      icon: <CippIcons.Edit />,
+      multiPost: false,
+      hideBulk: true,
+      customComponent: (row, { drawerVisible, setDrawerVisible }) => (
+        <CippConnectorDrawer
+          rowAction
+          connector={row}
+          drawerVisible={drawerVisible}
+          setDrawerVisible={setDrawerVisible}
+        />
+      ),
+    },
     {
       label: "Create template based on connector",
       type: "POST",
       url: "/api/AddExConnectorTemplate",
-      icon: <Book />,
+      icon: <CippIcons.Book />,
       postEntireRow: true,
+      // The bulk menu nests each row under a numeric key, which loses the row's properties.
+      hideBulk: true,
       confirmText: "Are you sure you want to create a template based on this connector?",
       color: "info",
     },
@@ -21,7 +53,7 @@ const Page = () => {
       label: "Enable Connector",
       type: "POST",
       url: "/api/EditExConnector",
-      icon: <Check />,
+      icon: <CippIcons.Check />,
       condition: (row) => !row.Enabled,
       data: {
         State: "!Enable",
@@ -35,7 +67,7 @@ const Page = () => {
       label: "Disable Connector",
       type: "POST",
       url: "/api/EditExConnector",
-      icon: <Block />,
+      icon: <CippIcons.Block />,
       condition: (row) => row.Enabled,
       data: {
         State: "!Disable",
@@ -49,7 +81,7 @@ const Page = () => {
       label: "Delete Connector",
       type: "POST",
       url: "/api/RemoveExConnector",
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       data: {
         GUID: "Guid",
         Type: "cippconnectortype",
@@ -70,6 +102,7 @@ const Page = () => {
     "SmartHosts",
     "TlsSettings",
     "TlsDomain",
+    ...reportDB.cacheColumns,
   ];
 
   const filters = [
@@ -91,17 +124,39 @@ const Page = () => {
   };
 
   return (
-    <CippTablePage
-      title={pageTitle}
-      apiUrl="/api/ListExchangeConnectors"
-      actions={actions}
-      offCanvas={offCanvas}
-      filters={filters}
-      simpleColumns={simpleColumns}
-      cardButton={<CippAddConnectorDrawer requiredPermissions={cardButtonPermissions} />}
-    />
+    <>
+      <CippTablePage
+        title={pageTitle}
+        apiUrl={reportDB.resolvedApiUrl}
+        apiData={reportDB.resolvedApiData}
+        apiDataKey={reportDB.apiDataKey}
+        queryKey={reportDB.resolvedQueryKey}
+        actions={actions}
+        offCanvas={offCanvas}
+        filters={filters}
+        simpleColumns={simpleColumns}
+        cardButton={
+          <>
+            <CippConnectorDrawer
+              requiredPermissions={cardButtonPermissions}
+              disabled={reportDB.isAllTenants}
+            />
+            <CippAddConnectorDrawer
+              buttonText="Deploy Template"
+              requiredPermissions={cardButtonPermissions}
+            />
+          </>
+        }
+        dataSourceControls={reportDB.controls}
+      />
+      {reportDB.syncDialog}
+    </>
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>;
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+);
 export default Page;

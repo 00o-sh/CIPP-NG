@@ -1,7 +1,7 @@
 import { Button, Chip, SvgIcon, Tooltip, Typography } from "@mui/material";
+import { CippIcons } from "../../utils/icon-registry";
 import CippButtonCard from "../CippCards/CippButtonCard";
 import { useRouter } from "next/router";
-import { Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { ApiGetCall } from "../../api/ApiCall";
 
 // Password configuration constants
@@ -57,7 +57,7 @@ const CippPasswordSettings = () => {
 
   return (
     <CippButtonCard
-      title="Password Style"
+      title="Password Configuration"
       cardSx={{ display: "flex", flexDirection: "column", height: "100%" }}
       CardButton={
         <Tooltip title="Configure password settings">
@@ -67,7 +67,7 @@ const CippPasswordSettings = () => {
             size="small"
             startIcon={
               <SvgIcon fontSize="small">
-                <Cog6ToothIcon />
+                <CippIcons.Cog6ToothIcon />
               </SvgIcon>
             }
             onClick={handleConfigureClick}
@@ -78,8 +78,7 @@ const CippPasswordSettings = () => {
       }
     >
       <Typography variant="body2">
-        Configure password generation settings including type, length, character sets, and
-        passphrase options.
+        Configure how CIPP generates passwords, and where task notifications may include them.
       </Typography>
       <Chip
         label={isLoading ? "Loading..." : currentLabel}

@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../layouts/index";
+import { CippIcons } from "../../../utils/icon-registry"
 import { SvgIcon, Button } from "@mui/material";
-import { Refresh, PlayArrow } from "@mui/icons-material";
 import { ApiPostCall } from "../../../api/ApiCall";
 import { useEffect, useState } from "react";
 import { CippTablePage } from "../../../components/CippComponents/CippTablePage";
@@ -13,17 +13,31 @@ const Page = () => {
   const apiData = { FunctionName: "Get-CIPPTimerFunctions", Parameters: { ListAllTasks: true } };
   const [data, setData] = useState([]);
   const createDialog = useDialog();
-  const simpleColumns = [
-    "Priority",
-    "Command",
-    "Parameters",
-    "Cron",
-    "NextOccurrence",
-    "LastOccurrence",
-    "Status",
-    "PreferredProcessor",
-    "ErrorMsg",
-  ];
+  // Craft (CIPPNG) rows carry the scheduler's timezone and jitter instead of the Functions status fields
+  const isCraft = Array.isArray(data) && data.some((row) => "JitterMinutes" in row);
+  const simpleColumns = isCraft
+    ? [
+        "Priority",
+        "Command",
+        "Parameters",
+        "Cron",
+        "Timezone",
+        "JitterMinutes",
+        "JitterDelay",
+        "NextOccurrence",
+        "LastOccurrence",
+      ]
+    : [
+        "Priority",
+        "Command",
+        "Parameters",
+        "Cron",
+        "NextOccurrence",
+        "LastOccurrence",
+        "Status",
+        "PreferredProcessor",
+        "ErrorMsg",
+      ];
 
   const offCanvas = {
     extendedInfoFields: simpleColumns,
@@ -53,7 +67,7 @@ const Page = () => {
         onClick={createDialog.handleOpen}
         startIcon={
           <SvgIcon fontSize="small">
-            <Refresh />
+            <CippIcons.Refresh />
           </SvgIcon>
         }
       >
@@ -71,7 +85,7 @@ const Page = () => {
         tenantInTitle={false}
         refreshFunction={handleRefresh}
         isFetching={fetchData.isPending}
-        cardButton={<ResetToDefaultButton />}
+        cardButton={isCraft ? undefined : <ResetToDefaultButton />}
         offCanvas={offCanvas}
         actions={[
           {
@@ -81,7 +95,7 @@ const Page = () => {
             data: { FunctionName: "Command", Parameters: "Parameters" },
             confirmText: "Do you want to run this task now?",
             allowResubmit: true,
-            icon: <PlayArrow />,
+            icon: <CippIcons.PlayArrow />,
           },
         ]}
       />
@@ -101,6 +115,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

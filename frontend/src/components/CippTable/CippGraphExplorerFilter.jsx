@@ -1,13 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { Box, Button, Link, Typography } from '@mui/material'
-import {
-  Save as SaveIcon,
-  Delete,
-  CalendarMonthTwoTone,
-  CopyAll,
-  ImportExport,
-  PlayCircle,
-} from '@mui/icons-material'
 import { useForm, useWatch } from 'react-hook-form'
 import { debounce } from 'lodash'
 import CippButtonCard from '../CippCards/CippButtonCard'
@@ -22,6 +15,7 @@ import CippSchedulerForm from '../CippFormPages/CippSchedulerForm'
 import defaultPresets from '../../data/GraphExplorerPresets'
 import { Grid, Stack } from '@mui/system'
 import { GroupHeader, GroupItems } from '../CippComponents/CippAutocompleteGrouping'
+import { tenantScope } from '../../utils/tenant-selection'
 
 const CippGraphExplorerFilter = ({
   endpointFilter = '',
@@ -100,7 +94,7 @@ const CippGraphExplorerFilter = ({
     data: {
       Endpoint: currentEndpoint,
       ListProperties: true,
-      TenantFilter: tenant,
+      ...tenantScope(tenant),
       IgnoreErrors: true,
     },
     waiting: false,
@@ -267,8 +261,8 @@ const CippGraphExplorerFilter = ({
       setLastPresetTitle(selectedPresets.label)
       formControl.reset(params, { keepDefaultValues: true })
 
-      // Notify parent when preset changes in this component
-      if (onPresetSelect) {
+      // Notify parent only on user-driven changes, not the sync effect echoing selectedPreset back
+      if (onPresetSelect && selectedPresets.value !== selectedPreset?.id) {
         onPresetSelect(selectedPresets)
       }
     }
@@ -393,7 +387,7 @@ const CippGraphExplorerFilter = ({
       },
       parameters: {
         Endpoint: formParameters.endpoint,
-        skipCache: true,
+        SkipCache: true,
         NoPagination: formParameters.NoPagination,
         AsApp: formParameters.AsApp,
         ReverseTenantLookup: formParameters.ReverseTenantLookup,
@@ -804,14 +798,14 @@ const CippGraphExplorerFilter = ({
                     variant="contained"
                     color="primary"
                     type="submit"
-                    startIcon={<PlayCircle />}
+                    startIcon={<CippIcons.PlayCircle />}
                     fullWidth
                   >
                     Apply Filter
                   </Button>
 
                   <Button
-                    startIcon={<CalendarMonthTwoTone />}
+                    startIcon={<CippIcons.CalendarMonthTwoTone />}
                     variant="outlined"
                     onClick={handleScheduleReport}
                     fullWidth
@@ -822,14 +816,14 @@ const CippGraphExplorerFilter = ({
                   <Button
                     variant="outlined"
                     onClick={handleSavePreset}
-                    startIcon={<>{presetOwner ? <SaveIcon /> : <CopyAll />}</>}
+                    startIcon={<>{presetOwner ? <CippIcons.Save /> : <CippIcons.CopyAll />}</>}
                     fullWidth
                   >
                     {presetOwner || !selectedPreset ? 'Save' : 'Copy'} Preset
                   </Button>
 
                   <Button
-                    startIcon={<Delete />}
+                    startIcon={<CippIcons.Delete />}
                     variant="outlined"
                     onClick={() => deletePreset(selectedPresetState)}
                     disabled={!presetOwner}
@@ -842,7 +836,7 @@ const CippGraphExplorerFilter = ({
                     onClick={handleImport}
                     variant="outlined"
                     color="primary"
-                    startIcon={<ImportExport />}
+                    startIcon={<CippIcons.ImportExport />}
                     fullWidth
                   >
                     Import/Export
@@ -863,7 +857,7 @@ const CippGraphExplorerFilter = ({
                       variant="contained"
                       color="primary"
                       type="submit"
-                      startIcon={<PlayCircle />}
+                      startIcon={<CippIcons.PlayCircle />}
                       fullWidth
                     >
                       Apply Filter
@@ -871,7 +865,7 @@ const CippGraphExplorerFilter = ({
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <Button
-                      startIcon={<CalendarMonthTwoTone />}
+                      startIcon={<CippIcons.CalendarMonthTwoTone />}
                       variant="outlined"
                       onClick={handleScheduleReport}
                       fullWidth
@@ -883,7 +877,7 @@ const CippGraphExplorerFilter = ({
                     <Button
                       variant="outlined"
                       onClick={handleSavePreset}
-                      startIcon={<>{presetOwner ? <SaveIcon /> : <CopyAll />}</>}
+                      startIcon={<>{presetOwner ? <CippIcons.Save /> : <CippIcons.CopyAll />}</>}
                       fullWidth
                     >
                       {presetOwner || !selectedPreset ? 'Save' : 'Copy'} Preset
@@ -892,7 +886,7 @@ const CippGraphExplorerFilter = ({
 
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <Button
-                      startIcon={<Delete />}
+                      startIcon={<CippIcons.Delete />}
                       variant="outlined"
                       onClick={() => deletePreset(selectedPresetState)}
                       disabled={!presetOwner}
@@ -907,7 +901,7 @@ const CippGraphExplorerFilter = ({
                       onClick={handleImport}
                       variant="outlined"
                       color="primary"
-                      startIcon={<ImportExport />}
+                      startIcon={<CippIcons.ImportExport />}
                       fullWidth
                     >
                       Import/Export

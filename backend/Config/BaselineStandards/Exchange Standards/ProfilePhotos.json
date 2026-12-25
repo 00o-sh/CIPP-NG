@@ -2,7 +2,9 @@
   "name": "ProfilePhotos",
   "label": "Allow users to change their profile photos",
   "cat": "Exchange Standards",
-  "tag": [],
+  "tag": [
+    "ASD Blueprint (exchange-online/roles/outlook-web-app-policies)"
+  ],
   "impact": "Low Impact",
   "helpText": "Enables or disables users changing their own profile photos, across both the Graph photo policy and the default OWA mailbox policy.",
   "executiveText": "Standardizes whether staff manage their own directory photos or IT controls them for consistency and appropriateness.",
@@ -15,6 +17,7 @@
     "EXCHANGE_S_STANDARD",
     "EXCHANGE_S_ENTERPRISE",
     "EXCHANGE_S_STANDARD_GOV",
+    "EXCHANGE_S_DESKLESS",
     "EXCHANGE_S_ENTERPRISE_GOV",
     "EXCHANGE_LITE"
   ],

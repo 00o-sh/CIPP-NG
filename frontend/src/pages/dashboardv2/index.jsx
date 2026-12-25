@@ -20,7 +20,8 @@ import { useSettings } from '../../hooks/use-settings'
 import { useIsMobileLayout } from '../../hooks/use-breakpoint'
 import { ApiGetCall } from '../../api/ApiCall.jsx'
 import { getFilteredPortals } from '../../utils/get-filtered-portals'
-import { getIconByName } from '../../utils/icon-registry'
+import { useLoginHint } from '../../hooks/use-login-hint'
+import { CippIcons, getIconByName } from '../../utils/icon-registry'
 import { BulkActionsMenu } from '../../components/bulk-actions-menu'
 import { CippPageActionsFab } from '../../components/CippComponents/CippPageActionsFab'
 import { ExecutiveReportButton } from '../../components/ExecutiveReportButton'
@@ -36,20 +37,21 @@ import { TenantInfoCard } from '../../components/CippComponents/TenantInfoCard'
 import { TenantMetricsGrid } from '../../components/CippComponents/TenantMetricsGrid'
 import { AssessmentCard } from '../../components/CippComponents/AssessmentCard'
 import { AlertsOverviewCard } from '../../components/CippComponents/AlertsOverviewCard'
+import { ServiceHealthCard } from '../../components/CippComponents/ServiceHealthCard'
 import { CippReportToolbar } from '../../components/CippComponents/CippReportToolbar'
-import { Assessment as AssessmentIcon } from '@mui/icons-material'
-import ChevronDownIcon from '@heroicons/react/24/outline/ChevronDownIcon'
 import { CippHead } from '../../components/CippComponents/CippHead.jsx'
 import { AllTenantsDashboard } from '../../components/CippAllTenants/AllTenantsDashboard'
+import { isMultiTenant, tenantScope } from '../../utils/tenant-selection'
 
 const Page = () => {
   const settings = useSettings()
+  const withLoginHint = useLoginHint()
   const router = useRouter()
   const { currentTenant } = settings
   // The per-tenant cards below are all scoped to a single tenant's Graph data. Under AllTenants —
   // which is also the state on first login, before a tenant has been picked — swap in the
   // cross-tenant view rather than letting the layout render "Not supported".
-  const isAllTenants = !currentTenant || currentTenant === 'AllTenants'
+  const isAllTenants = !currentTenant || isMultiTenant(currentTenant)
   const [portalMenuItems, setPortalMenuItems] = useState([])
   const isWide = useMediaQuery('(min-width:1513px)')
   // Below md the Portals/Reports button row gives way to a bottom-right FAB sheet, and
@@ -58,10 +60,7 @@ const Page = () => {
   const [reportsMenuAnchor, setReportsMenuAnchor] = useState(null)
   // Get reportId from query params or default to the user's preferred suite (Preferences page)
   // Only use default if router is ready and reportId is still not present
-  const defaultReportId =
-    settings.UserSpecificSettings?.defaultTestSuite?.value ||
-    settings.defaultTestSuite?.value ||
-    'ztna'
+  const defaultReportId = settings.defaultTestSuite?.value || 'ztna'
   const selectedReport =
     router.isReady && !router.query.reportId
       ? defaultReportId
@@ -78,7 +77,7 @@ const Page = () => {
   const organization = ApiGetCall({
     url: '/api/ListGraphRequest',
     queryKey: `${currentTenant}-ListGraphRequest-organization`,
-    data: { tenantFilter: currentTenant, Endpoint: 'organization' },
+    data: { ...tenantScope(currentTenant), Endpoint: 'organization' },
     waiting: !isAllTenants,
   })
 
@@ -86,7 +85,7 @@ const Page = () => {
 
   const testsApi = ApiGetCall({
     url: '/api/ListTests',
-    data: { tenantFilter: currentTenant, reportId: selectedReport },
+    data: { ...tenantScope(currentTenant), reportId: selectedReport },
     queryKey: `${currentTenant}-ListTests-${selectedReport}`,
     waiting: !isAllTenants && !!currentTenant && !!selectedReport,
   })
@@ -161,10 +160,11 @@ const Page = () => {
         target: '_blank',
         // A portal with a `field` has a URL the backend resolved for us (SharePoint's host cannot be
         // derived from the tenant). Use it when it's there, otherwise fall back to the templated URL.
-        link:
+        link: withLoginHint(
           portal.field && tenantLookup?.[portal.field]
             ? tenantLookup[portal.field]
-            : portal.url.replace(portal.variable, tenantLookup?.[portal.variable]),
+            : portal.url.replace(portal.variable, tenantLookup?.[portal.variable])
+        ),
         icon: portal.icon,
       }))
       setPortalMenuItems(menuItems)
@@ -173,7 +173,7 @@ const Page = () => {
     currentTenantInfo.isSuccess,
     currentTenant,
     settings.portalLinks,
-    settings.UserSpecificSettings,
+    withLoginHint,
   ])
 
   const formatNumber = (num) => {
@@ -186,8 +186,9 @@ const Page = () => {
 
   if (isAllTenants) {
     // No top margin, matching CippTablePage: the layout's breadcrumb Divider already carries mb: 2.
+    // xs bottom margin clears the mobile page-actions FAB (~76px), matching CippMobileCardList's pb: 10.
     return (
-      <Container maxWidth={false} sx={{ mb: 6 }}>
+      <Container maxWidth={false} sx={{ mb: { xs: 10, md: 6 } }}>
         <CippHead title="Dashboard" />
         <AllTenantsDashboard />
       </Container>
@@ -199,7 +200,8 @@ const Page = () => {
     // desktop spacing kept for now. Mobile adds nothing — the breadcrumb rail no longer
     // renders on the dashboard, and the sibling views (identity/devices/custom) start their
     // toolbar straight after the layout's own 16px gap, so this view must too.
-    <Container maxWidth={false} sx={{ mt: { xs: 0, md: 12 }, mb: 6 }}>
+    // mb xs clears the mobile page-actions FAB (~76px), matching CippMobileCardList's pb: 10.
+    <Container maxWidth={false} sx={{ mt: { xs: 0, md: 12 }, mb: { xs: 10, md: 6 } }}>
       <CippHead title="Dashboard" />
       <Box sx={{ width: '100%', mx: 'auto' }}>
         {/* xs has a single item (the portals cell is desktop-only), so grid spacing would
@@ -261,7 +263,7 @@ const Page = () => {
                       component={Link}
                       href="/tools/report-builder/generated"
                       variant="contained"
-                      startIcon={<AssessmentIcon />}
+                      startIcon={<CippIcons.Assessment />}
                       sx={{
                         width: '100%',
                         minWidth: 0,
@@ -289,7 +291,7 @@ const Page = () => {
                       onClick={(e) => setReportsMenuAnchor(e.currentTarget)}
                       startIcon={
                         <SvgIcon fontSize="small">
-                          <ChevronDownIcon />
+                          <CippIcons.ChevronDownIcon />
                         </SvgIcon>
                       }
                       sx={{
@@ -327,7 +329,7 @@ const Page = () => {
                       onClick={() => setReportsMenuAnchor(null)}
                     >
                       <ListItemIcon>
-                        <AssessmentIcon fontSize="small" />
+                        <CippIcons.Assessment fontSize="small" />
                       </ListItemIcon>
                       <ListItemText>Report Builder</ListItemText>
                     </MenuItem>
@@ -346,7 +348,11 @@ const Page = () => {
         <Grid container spacing={2} sx={{ mb: 2 }}>
           {/* Column 1: Tenant Information */}
           <Grid size={{ xs: 12, lg: 4 }} data-tutorial="dashboard-tenant-info">
-            <TenantInfoCard data={organizationRecord} isLoading={organization.isFetching} />
+            <TenantInfoCard
+              data={organizationRecord}
+              isLoading={organization.isFetching}
+              tenantFilter={currentTenant}
+            />
           </Grid>
 
           {/* Column 2: Tenant Metrics - 2x3 Grid */}
@@ -368,10 +374,16 @@ const Page = () => {
           </Grid>
         </Grid>
 
-        {/* Alerts Section - Full Width */}
-        <Box sx={{ mb: 2 }} data-tutorial="dashboard-alerts">
-          <AlertsOverviewCard tenantFilter={currentTenant} />
-        </Box>
+        {/* Alerts + Microsoft service health. Grid items stretch, both cards are height: 100%,
+            so the pair stays level; below lg they stack. */}
+        <Grid container spacing={2} sx={{ mb: 2 }}>
+          <Grid size={{ xs: 12, lg: 8 }} data-tutorial="dashboard-alerts">
+            <AlertsOverviewCard tenantFilter={currentTenant} />
+          </Grid>
+          <Grid size={{ xs: 12, lg: 4 }}>
+            <ServiceHealthCard tenantFilter={currentTenant} />
+          </Grid>
+        </Grid>
 
         {/* Identity Section - 2 Column Grid */}
         <Box>
@@ -399,6 +411,7 @@ const Page = () => {
                 <Box sx={{ height: { xs: 'auto', lg: 450 } }} data-tutorial="dashboard-auth-methods">
                   <AuthMethodCard
                     data={testsApi.data?.MFAState}
+                    secureScore={testsApi.data?.SecureScoreMFA}
                     isLoading={testsApi.isFetching}
                     sx={{ height: '100%' }}
                   />
@@ -419,6 +432,7 @@ const Page = () => {
                 <Box sx={{ height: { xs: 'auto', lg: 450 } }} data-tutorial="dashboard-mfa">
                   <MFACard
                     data={testsApi.data?.MFAState}
+                    secureScore={testsApi.data?.SecureScoreMFA}
                     isLoading={testsApi.isFetching}
                     sx={{ height: '100%' }}
                   />
@@ -487,7 +501,7 @@ const Page = () => {
               sx={{ minHeight: 48 }}
             >
               <ListItemIcon sx={{ minWidth: 40 }}>
-                <AssessmentIcon fontSize="small" />
+                <CippIcons.Assessment fontSize="small" />
               </ListItemIcon>
               <ListItemText primary="Report Builder" />
             </ListItemButton>
@@ -502,7 +516,7 @@ const Page = () => {
 // and the Identity / Devices / Custom tabs each render a cross-tenant view in that mode too.
 // Leaving the opt-out in place would make the layout render "Not supported" and never mount this page.
 Page.getLayout = (page) => (
-  <DashboardLayout>
+  <DashboardLayout tenantGroupSupport={true}>
     <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
   </DashboardLayout>
 )

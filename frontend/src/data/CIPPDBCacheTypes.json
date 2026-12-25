@@ -55,9 +55,9 @@
     "description": "Authentication methods policy configuration"
   },
   {
-    "type": "DeviceSettings",
-    "friendlyName": "Device Settings",
-    "description": "Device management settings"
+    "type": "DirectoryRecommendationConfiguration",
+    "friendlyName": "Recommendation Settings",
+    "description": "Whether Entra emails admins about new recommendations"
   },
   {
     "type": "DirectoryRecommendations",
@@ -65,14 +65,49 @@
     "description": "Azure AD directory recommendations"
   },
   {
+    "type": "ServiceHealthOverviews",
+    "friendlyName": "Service Health Overviews",
+    "description": "Microsoft 365 service health status per workload"
+  },
+  {
+    "type": "ServiceHealthIssues",
+    "friendlyName": "Service Health Issues",
+    "description": "Microsoft 365 service health incidents and advisories, including their post history"
+  },
+  {
+    "type": "MessageCenterMessages",
+    "friendlyName": "Message Center Posts",
+    "description": "Microsoft 365 message center announcements, including body and rollout details"
+  },
+  {
     "type": "CrossTenantAccessPolicy",
     "friendlyName": "Cross-Tenant Access Policy",
     "description": "Cross-tenant access policy configuration"
   },
   {
+    "type": "ExternalIdentitiesPolicy",
+    "friendlyName": "External Identities Policy",
+    "description": "External collaboration settings (external users can remove themselves)"
+  },
+  {
+    "type": "EntitlementManagementSettings",
+    "friendlyName": "Entitlement Management Settings",
+    "description": "Entitlement management external user lifecycle settings"
+  },
+  {
     "type": "DefaultAppManagementPolicy",
     "friendlyName": "Default App Management Policy",
     "description": "Default application management policy"
+  },
+  {
+    "type": "ActivityBasedTimeoutPolicy",
+    "friendlyName": "Activity Based Timeout Policy",
+    "description": "Idle session timeout policies for Microsoft 365 web apps"
+  },
+  {
+    "type": "GroupLifecyclePolicy",
+    "friendlyName": "Group Lifecycle Policy",
+    "description": "Microsoft 365 group expiration policy"
   },
   {
     "type": "Settings",
@@ -83,6 +118,12 @@
     "type": "SecureScore",
     "friendlyName": "Secure Score",
     "description": "Microsoft Secure Score and control profiles"
+  },
+  {
+    "type": "SecureScoreSummary",
+    "collectedBy": "SecureScore",
+    "friendlyName": "Secure Score Summary",
+    "description": "Compact per-tenant secure score, history and per-control results used by the All Tenants secure score views"
   },
   {
     "type": "PIMSettings",
@@ -100,9 +141,24 @@
     "description": "PIM role eligibility schedules"
   },
   {
+    "type": "PIMGroupEligibilitySchedules",
+    "friendlyName": "PIM for Groups Eligibility",
+    "description": "Who is eligible for membership or ownership of role-assignable groups through PIM for Groups, with the users inside eligible groups"
+  },
+  {
+    "type": "GDAPAccessAssignments",
+    "friendlyName": "GDAP Access Assignments",
+    "description": "For a partner tenant: the roles each of its security groups holds in customer tenants through active GDAP relationships, and in how many customers"
+  },
+  {
     "type": "RoleManagementPolicies",
     "friendlyName": "Role Management Policies",
     "description": "Role management policies"
+  },
+  {
+    "type": "AccessReviewDefinitions",
+    "friendlyName": "Access Review Definitions",
+    "description": "Access review schedules for guests, groups and privileged roles"
   },
   {
     "type": "RoleAssignmentScheduleInstances",
@@ -125,14 +181,44 @@
     "description": "Device registration policy settings"
   },
   {
-    "type": "CredentialUserRegistrationDetails",
-    "friendlyName": "Credential User Registration Details",
-    "description": "User credential registration details"
-  },
-  {
     "type": "UserRegistrationDetails",
     "friendlyName": "User Registration Details",
     "description": "MFA registration details for users"
+  },
+  {
+    "type": "ServicePrincipalSignInActivities",
+    "friendlyName": "Service Principal Sign-In Activity",
+    "description": "Last sign-in of every app, delegated or app-only (Entra ID P1)"
+  },
+  {
+    "type": "AppCredentialSignInActivities",
+    "friendlyName": "App Credential Sign-In Activity",
+    "description": "Last sign-in of every app secret and certificate that signed in (Entra ID P1)"
+  },
+  {
+    "type": "AppFederatedCredentials",
+    "friendlyName": "App Federated Credentials",
+    "description": "Federated identity credentials on app registrations: the issuer and subject whose tokens sign in as the app"
+  },
+  {
+    "type": "AppCredentialChanges",
+    "friendlyName": "App Credential Changes",
+    "description": "Secrets and certificates added to apps in the last 30 days and who added them (Entra ID P1)"
+  },
+  {
+    "type": "ServicePrincipalRoleChanges",
+    "friendlyName": "Service Principal Role Changes",
+    "description": "Directory roles and group memberships given to apps in the last 30 days and who gave them (Entra ID P1)"
+  },
+  {
+    "type": "DelegatedGrantChanges",
+    "friendlyName": "Delegated Grant Changes",
+    "description": "Delegated permission grants added in the last 30 days and who added them, a user or an app (Entra ID P1)"
+  },
+  {
+    "type": "LicenseChanges",
+    "friendlyName": "Licence Changes",
+    "description": "Licences added to and removed from users in the last 30 days and who made the change, a user or an app (Entra ID P1)"
   },
   {
     "type": "OAuth2PermissionGrants",
@@ -148,6 +234,16 @@
     "type": "LicenseOverview",
     "friendlyName": "License Overview",
     "description": "License usage overview"
+  },
+  {
+    "type": "ActiveUserDetail",
+    "friendlyName": "Active User Detail",
+    "description": "Per-user last-activity dates for Exchange, OneDrive, SharePoint, Teams and Viva Engage over 90 days"
+  },
+  {
+    "type": "M365AppUserDetail",
+    "friendlyName": "Microsoft 365 App Usage Detail",
+    "description": "Per-user Office app usage by platform (Windows, Mac, mobile, web) over 90 days"
   },
   {
     "type": "MFAState",
@@ -185,6 +281,11 @@
     "description": "Exchange Online DKIM signing configuration"
   },
   {
+    "type": "ExoActiveSyncOrganizationSettings",
+    "friendlyName": "ActiveSync Organization Settings",
+    "description": "Default access level for new mobile devices (Allow, Block or Quarantine)"
+  },
+  {
     "type": "ExoOrganizationConfig",
     "friendlyName": "Exchange Organization Config",
     "description": "Exchange Online organization configuration"
@@ -193,6 +294,16 @@
     "type": "ExoAcceptedDomains",
     "friendlyName": "Exchange Accepted Domains",
     "description": "Exchange Online accepted domains"
+  },
+  {
+    "type": "ExoApplicationAccessPolicies",
+    "friendlyName": "Exchange Application Access Policies",
+    "description": "Exchange application access policies: the app, RestrictAccess or DenyAccess, the group it applies to and whether it is valid"
+  },
+  {
+    "type": "ExoAppRoleAssignments",
+    "friendlyName": "Exchange Application Role Assignments",
+    "description": "Exchange RBAC for Applications role assignments: the app, the Application role, its management scope or administrative unit and when it was created"
   },
   {
     "type": "ExoHostedContentFilterPolicy",
@@ -225,6 +336,11 @@
     "description": "Exchange Online sharing policies"
   },
   {
+    "type": "ExoOrganizationRelationship",
+    "friendlyName": "Exchange Organization Relationship",
+    "description": "Exchange Online organization relationships (cross-tenant free/busy and MailTips)"
+  },
+  {
     "type": "ExoAdminAuditLogConfig",
     "friendlyName": "Exchange Admin Audit Log Config",
     "description": "Exchange Online admin audit log configuration"
@@ -233,6 +349,16 @@
     "type": "ExoPresetSecurityPolicy",
     "friendlyName": "Exchange Preset Security Policy",
     "description": "Exchange Online preset security policy"
+  },
+  {
+    "type": "ExoEmailTenantSettings",
+    "friendlyName": "Exchange Email Tenant Settings",
+    "description": "Exchange Online email tenant settings including priority account protection"
+  },
+  {
+    "type": "ExoTeamsProtectionPolicyRule",
+    "friendlyName": "Teams Protection Policy Rules",
+    "description": "Microsoft Teams protection policy rules including the recipients excluded from Zero-hour auto purge (ZAP)"
   },
   {
     "type": "ExoTenantAllowBlockList",
@@ -250,9 +376,19 @@
     "description": "High Volume Email accounts"
   },
   {
+    "type": "MobileDevices",
+    "friendlyName": "Mobile Devices",
+    "description": "Exchange ActiveSync and Outlook mobile devices with their access state"
+  },
+  {
     "type": "CASMailboxes",
     "friendlyName": "CAS Mailboxes",
     "description": "Client Access Server mailbox settings"
+  },
+  {
+    "type": "ExoCASMailboxSmtpAuth",
+    "friendlyName": "CAS Mailbox SMTP AUTH Overrides",
+    "description": "Mailboxes with SMTP AUTH explicitly enabled despite the tenant default"
   },
   {
     "type": "MailboxUsage",
@@ -260,7 +396,13 @@
     "description": "Exchange Online mailbox usage statistics"
   },
   {
+    "type": "MailTrafficSummary",
+    "friendlyName": "Mail Traffic Summary",
+    "description": "Top mail senders and recipients by message volume over the last 30 days"
+  },
+  {
     "type": "OneDriveSiteListing",
+    "collectedBy": "OneDriveUsage",
     "friendlyName": "OneDrive Site Listing",
     "description": "OneDrive personal site listing details used for usage reporting"
   },
@@ -270,7 +412,13 @@
     "description": "OneDrive usage statistics"
   },
   {
+    "type": "OneDriveLongPaths",
+    "friendlyName": "OneDrive Long Paths",
+    "description": "Per-user counts of OneDrive paths that may exceed Windows 260-character sync limits or the cloud 400-character ceiling (no file or folder names stored)"
+  },
+  {
     "type": "SharePointSiteListing",
+    "collectedBy": "SharePointSiteUsage",
     "friendlyName": "SharePoint Site Listing",
     "description": "SharePoint site listing details used for usage reporting"
   },
@@ -278,6 +426,16 @@
     "type": "SharePointSiteUsage",
     "friendlyName": "SharePoint Site Usage",
     "description": "SharePoint site usage statistics"
+  },
+  {
+    "type": "SharePointUsageReport",
+    "friendlyName": "SharePoint Usage Report (Tenant-level)",
+    "description": "Aggregated SharePoint storage usage across all sites in the tenant"
+  },
+  {
+    "type": "SPOSites",
+    "friendlyName": "SharePoint Site Settings",
+    "description": "Per-site SharePoint settings (URL, title, template, guest People Picker suggestions) for every site collection, keyed by site id"
   },
   {
     "type": "SiteActivity",
@@ -293,6 +451,11 @@
     "type": "SharePointPermissions",
     "friendlyName": "SharePoint Permissions",
     "description": "Site and document library permission assignments, including libraries that no longer inherit and grants to tenant-wide claims such as Everyone except external users"
+  },
+  {
+    "type": "StorageCleanupScan",
+    "friendlyName": "Storage Cleanup Scan",
+    "description": "Per-site library version estimates and recycle totals for the storage report cleanup signals. Report-private; not used by other CIPP features."
   },
   {
     "type": "ConditionalAccessPolicies",
@@ -335,6 +498,11 @@
     "description": "BitLocker encryption states for managed devices; Windows 365 Cloud PCs are marked encryptedByPlatform"
   },
   {
+    "type": "ManagedDeviceProtectionStates",
+    "friendlyName": "Managed Device Defender State",
+    "description": "Microsoft Defender antivirus state reported by each Intune managed device"
+  },
+  {
     "type": "IntuneAppProtectionPolicies",
     "friendlyName": "Intune App Protection Policies",
     "description": "Intune app protection policies for iOS and Android"
@@ -350,13 +518,98 @@
     "description": "All Defender CVEs for Devices"
   },
   {
+    "type": "DefenderMachines",
+    "friendlyName": "Defender Devices",
+    "description": "Devices in Microsoft Defender for Endpoint with their health and antivirus status"
+  },
+  {
+    "type": "DefenderIndicators",
+    "friendlyName": "Defender Indicators",
+    "description": "Custom file, certificate, IP, URL and domain indicators in Microsoft Defender for Endpoint"
+  },
+  {
     "type": "IntuneAppInstallStatus",
     "friendlyName": "Intune App Install Status",
     "description": "Per-application install status rollup (failed/installed/pending device counts) from the AppInstallStatusAggregate report"
   },
   {
+    "type": "IntuneNonCompliantSettings",
+    "friendlyName": "Intune Non-Compliant Settings",
+    "description": "Every failing compliance setting on every non-compliant device from the NoncompliantDevicesAndSettingsV3 report"
+  },
+  {
     "type": "DomainAnalyser",
     "friendlyName": "Domain Analyser",
     "description": "Domain Analyser results per domain: SPF, MX, DMARC, DKIM, DNSSEC, enrollment CNAMEs and the domain health score"
+  },
+  {
+    "type": "CsTeamsCallingPolicy",
+    "friendlyName": "Teams Calling Policy",
+    "description": "Global Teams calling policy: call recording, transcription, recording consent, forwarding, spam filtering, busy on busy and voicemail"
+  },
+  {
+    "type": "CsTeamsGuestCallingConfiguration",
+    "friendlyName": "Teams Guest Calling Configuration",
+    "description": "Whether guest users can make private calls in Teams (TeamsGuestCallingConfiguration)"
+  },
+  {
+    "type": "CsTeamsGuestMeetingConfiguration",
+    "friendlyName": "Teams Guest Meeting Configuration",
+    "description": "What guest users can do in Teams meetings: video, screen sharing, Meet now, transcription and live captions"
+  },
+  {
+    "type": "CsTeamsGuestMessagingConfiguration",
+    "friendlyName": "Teams Guest Messaging Configuration",
+    "description": "What guest users can do in Teams chats: chatting, editing and deleting messages, Giphy, memes and stickers"
+  },
+  {
+    "type": "CsTeamsChannelsPolicy",
+    "friendlyName": "Teams Channels Policy",
+    "description": "Global Teams channels policy: private team discovery, private and shared channel creation, and sharing channels with people outside the organisation"
+  },
+  {
+    "type": "CsTeamsMeetingConfiguration",
+    "friendlyName": "Teams Meeting Configuration",
+    "description": "Tenant-wide Teams meeting configuration: anonymous join, anonymous app interaction, invitation links and media ports"
+  },
+  {
+    "type": "CsTeamsEnhancedEncryptionPolicy",
+    "friendlyName": "Teams Enhanced Encryption Policy",
+    "description": "Global Teams enhanced encryption policy: end-to-end encryption for calls and meetings"
+  },
+  {
+    "type": "CsOnlineVoicemailPolicy",
+    "friendlyName": "Teams Voicemail Policy",
+    "description": "Global Teams voicemail policy: transcription, translation, profanity masking, data sharing and recording length"
+  },
+  {
+    "type": "CopilotAIProviders",
+    "friendlyName": "Copilot AI Providers",
+    "description": "Who can use Anthropic and OpenAI models in Copilot, where Anthropic models are hosted, and whether flex routing outside the EU is allowed"
+  },
+  {
+    "type": "CompliancePolicyConfig",
+    "friendlyName": "Compliance Policy Configuration",
+    "description": "Microsoft Purview tenant policy settings from the Security & Compliance endpoint, including co-authoring for files with sensitivity labels"
+  },
+  {
+    "type": "ComplianceAuditLogRetentionPolicies",
+    "friendlyName": "Audit Log Retention Policies",
+    "description": "Microsoft Purview audit log retention policies: name, duration, priority and the record types, activities and users they cover"
+  },
+  {
+    "type": "ExoCASMailboxPlans",
+    "friendlyName": "Exchange CAS Mailbox Plans",
+    "description": "Client access settings (POP, IMAP, ActiveSync) that new mailboxes get from each mailbox plan"
+  },
+  {
+    "type": "Windows365ProvisioningPolicies",
+    "friendlyName": "Windows 365 Provisioning Policies",
+    "description": "Windows 365 provisioning policies with their group assignments"
+  },
+  {
+    "type": "Windows365UserSettings",
+    "friendlyName": "Windows 365 User Settings",
+    "description": "Windows 365 user settings with their group assignments"
   }
 ]

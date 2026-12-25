@@ -1,8 +1,10 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { TabbedLayout } from '../../../../layouts/TabbedLayout'
+import tabOptions from './tabOptions.json'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
-import { Book, Block, Check } from '@mui/icons-material'
-import { TrashIcon } from '@heroicons/react/24/outline'
 import { CippDeployCompliancePolicyDrawer } from '../../../../components/CippComponents/CippDeployCompliancePolicyDrawer.jsx'
+import { CippDlpPolicyDetails } from '../../../../components/CippComponents/CippDlpPolicyDetails.jsx'
 import { PermissionButton } from '../../../../utils/permissions'
 import { useSettings } from '../../../../hooks/use-settings'
 
@@ -16,7 +18,7 @@ const Page = () => {
     {
       label: 'Create template based on policy',
       type: 'POST',
-      icon: <Book />,
+      icon: <CippIcons.Book />,
       url: '/api/AddDlpCompliancePolicyTemplate',
       dataFunction: (data) => {
         return { ...data }
@@ -25,33 +27,42 @@ const Page = () => {
       hideBulk: true,
     },
     {
-      label: 'Enable Policy',
+      label: 'Set Policy Mode',
       type: 'POST',
-      icon: <Check />,
+      icon: <CippIcons.Tune />,
       url: '/api/EditDlpCompliancePolicy',
       data: {
-        State: '!enable',
         Identity: 'Name',
       },
-      confirmText: 'Are you sure you want to enable this DLP policy?',
-      condition: (row) => row.Enabled === false,
-    },
-    {
-      label: 'Disable Policy',
-      type: 'POST',
-      icon: <Block />,
-      url: '/api/EditDlpCompliancePolicy',
-      data: {
-        State: '!disable',
-        Identity: 'Name',
-      },
-      confirmText: 'Are you sure you want to disable this DLP policy?',
-      condition: (row) => row.Enabled === true,
+      fields: [
+        {
+          type: 'radio',
+          name: 'Mode',
+          label: 'Mode',
+          options: [
+            { label: 'Enable: enforce the policy', value: 'Enable' },
+            {
+              label:
+                'Test with notifications: enforce nothing, show users policy tips',
+              value: 'TestWithNotifications',
+            },
+            {
+              label:
+                'Test without notifications: enforce nothing, record matches only',
+              value: 'TestWithoutNotifications',
+            },
+            { label: 'Disable: turn the policy off', value: 'Disable' },
+          ],
+          validators: { required: 'Please choose a mode' },
+        },
+      ],
+      confirmText:
+        'Choose the mode for this DLP policy. Only Enable enforces its rules.',
     },
     {
       label: 'Delete Policy',
       type: 'POST',
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       url: '/api/RemoveDlpCompliancePolicy',
       data: {
         Identity: 'Name',
@@ -67,25 +78,31 @@ const Page = () => {
       'Comment',
       'Mode',
       'Enabled',
-      'Workload',
+      'ScopedLocations',
       'ExchangeLocation',
       'SharePointLocation',
       'OneDriveLocation',
       'TeamsLocation',
       'EndpointDlpLocation',
+      'SharePointLocationException',
+      'OneDriveLocationException',
+      'TeamsLocationException',
+      'EndpointDlpLocationException',
       'RuleCount',
       'CreatedBy',
       'WhenCreatedUTC',
       'WhenChangedUTC',
     ],
     actions: actions,
+    children: (row) => <CippDlpPolicyDetails row={row} />,
+    size: 'lg',
   }
 
   const simpleColumns = [
     'Name',
     'Mode',
     'Enabled',
-    'Workload',
+    'ScopedLocations',
     'RuleCount',
     'CreatedBy',
     'WhenCreatedUTC',
@@ -111,5 +128,10 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout allTenantsSupport={false}>
+    <TabbedLayout tabOptions={tabOptions}>{page}</TabbedLayout>
+  </DashboardLayout>
+)
+
 export default Page

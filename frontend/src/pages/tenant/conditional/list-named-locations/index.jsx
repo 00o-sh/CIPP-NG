@@ -1,27 +1,22 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
 import { Button } from "@mui/material";
 import Link from "next/link";
-import {
-  MinusIcon,
-  PlusIcon,
-  PencilIcon,
-  ShieldCheckIcon,
-  ShieldExclamationIcon,
-  TrashIcon,
-} from "@heroicons/react/24/outline";
-import { LocationOn } from "@mui/icons-material";
 import countryList from "../../../../data/countryList.json";
+import { useSettings } from "../../../../hooks/use-settings";
+import { isMultiTenant } from "../../../../utils/tenant-selection";
 
 const Page = () => {
   const pageTitle = "Named Locations";
+  const multiTenant = isMultiTenant(useSettings().currentTenant);
 
   const actions = [
     {
       label: "Rename named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <PencilIcon />,
+      icon: <CippIcons.Edit />,
       data: {
         namedLocationId: "id",
         change: "!rename",
@@ -33,7 +28,7 @@ const Page = () => {
       label: "Mark as Trusted",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <ShieldCheckIcon />,
+      icon: <CippIcons.ShieldCheckIcon />,
       data: {
         namedLocationId: "id",
         change: "!setTrusted",
@@ -46,7 +41,7 @@ const Page = () => {
       label: "Mark as Untrusted",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <ShieldExclamationIcon />,
+      icon: <CippIcons.ShieldExclamationIcon />,
       data: {
         namedLocationId: "id",
         change: "!setUntrusted",
@@ -58,7 +53,7 @@ const Page = () => {
       label: "Add location to named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <PlusIcon />,
+      icon: <CippIcons.PlusIcon />,
       data: {
         namedLocationId: "id",
         change: "!addLocation",
@@ -89,7 +84,7 @@ const Page = () => {
       label: "Remove location from named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <MinusIcon />,
+      icon: <CippIcons.MinusIcon />,
       data: {
         namedLocationId: "id",
         change: "!removeLocation",
@@ -132,7 +127,7 @@ const Page = () => {
       label: "Add IP to named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <PlusIcon />,
+      icon: <CippIcons.PlusIcon />,
       data: {
         namedLocationId: "id",
         change: "!addIp",
@@ -184,7 +179,7 @@ const Page = () => {
       label: "Remove IP from named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <MinusIcon />,
+      icon: <CippIcons.MinusIcon />,
       data: {
         namedLocationId: "id",
         change: "!removeIp",
@@ -224,7 +219,7 @@ const Page = () => {
       label: "Delete named location",
       type: "POST",
       url: "/api/ExecNamedLocation",
-      icon: <TrashIcon />,
+      icon: <CippIcons.Delete />,
       data: {
         namedLocationId: "id",
         change: "!delete",
@@ -240,24 +235,29 @@ const Page = () => {
       title={pageTitle}
       apiUrl="/api/ListNamedLocations"
       actions={actions}
+      filters={[{ filterName: "Unused", value: [{ id: "isUsed", value: "No" }], type: "column" }]}
       cardButton={
         <>
-          <Button component={Link} href="list-named-locations/add" startIcon={<LocationOn />}>
+          <Button component={Link} href="list-named-locations/add" startIcon={<CippIcons.LocationOn />}>
             Add Named Location
           </Button>
         </>
       }
       simpleColumns={[
+        ...(multiTenant ? ["Tenant"] : []),
         "displayName",
         "includeUnknownCountriesAndRegions",
         "isTrusted",
         "rangeOrLocation",
+        "isUsed",
+        "usedByPolicies",
         "modifiedDateTime",
+        ...(multiTenant ? ["CacheTimestamp"] : []),
       ]}
     />
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

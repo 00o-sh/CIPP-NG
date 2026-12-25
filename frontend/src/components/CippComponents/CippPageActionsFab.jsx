@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { useSheetHandoff } from '../../hooks/use-sheet-handoff'
 import {
   Divider,
@@ -11,7 +12,6 @@ import {
   MenuList,
   Stack,
 } from '@mui/material'
-import { MoreHoriz } from '@mui/icons-material'
 import { CippBottomSheet } from './CippBottomSheet'
 import {
   useActionCornerClaim,
@@ -19,7 +19,7 @@ import {
 } from '../../layouts/tab-navigation-context'
 
 // The mobile page-actions pattern: one FAB in the bottom-right corner opening a bottom
-// sheet of actions. CippSpeedDial cedes this corner below md, so the FAB is the only
+// sheet of actions. CippSpeedDial cedes this corner below lg, so the FAB is the only
 // fixed control there. With restackButtons (default), children laid out for a desktop
 // CardHeader are restacked vertically at full width; purpose-built sheet content (list
 // rows) should pass restackButtons={false}.
@@ -33,7 +33,7 @@ export const CippPageActionsFab = (props) => {
     // One glyph for every page-actions FAB. A "+" only ever told the truth on pages whose
     // sheet creates things — on a report page the single action is a sync. MoreVert is the
     // row kebab, so the FAB takes the horizontal variant.
-    icon = <MoreHoriz />,
+    icon = <CippIcons.MoreHoriz />,
     ariaLabel = 'Page actions',
     restackButtons = true,
     sheetProps,

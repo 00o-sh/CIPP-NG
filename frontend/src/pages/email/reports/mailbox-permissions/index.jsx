@@ -1,9 +1,9 @@
 import { Layout as DashboardLayout } from '../../../../layouts/index'
+import { CippIcons } from '../../../../utils/icon-registry'
 import { CippTablePage } from '../../../../components/CippComponents/CippTablePage.jsx'
 import { useState } from 'react'
 import { Tooltip, Chip } from '@mui/material'
 import { Stack } from '@mui/system'
-import { Person, Inbox, Delete } from '@mui/icons-material'
 import { useCippReportDB } from '../../../../components/CippComponents/CippReportDBControls'
 
 const Page = () => {
@@ -18,6 +18,7 @@ const Page = () => {
     allowToggle: false,
     defaultCached: true,
     cacheColumns: ['MailboxCacheTimestamp', 'PermissionCacheTimestamp'],
+    serverPagination: true,
   })
 
   // Refetch both views after a removal — the endpoint now syncs the cached report
@@ -31,7 +32,7 @@ const Page = () => {
       label: 'Bulk Remove Mailbox Permissions',
       type: 'POST',
       url: '/api/ExecModifyMBPerms',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       confirmText: 'Remove the selected permissions from the selected mailboxes?',
       multiPost: false,
       relatedQueryKeys,
@@ -90,7 +91,7 @@ const Page = () => {
       label: 'Bulk Remove Mailbox Permissions',
       type: 'POST',
       url: '/api/ExecModifyMBPerms',
-      icon: <Delete />,
+      icon: <CippIcons.Delete />,
       confirmText: "Remove the selected users' permissions from the selected mailboxes?",
       multiPost: false,
       relatedQueryKeys,
@@ -174,7 +175,7 @@ const Page = () => {
         }
       >
         <Chip
-          icon={byUser ? <Person /> : <Inbox />}
+          icon={byUser ? <CippIcons.Person /> : <CippIcons.Inbox />}
           label={byUser ? 'By User' : 'By Mailbox'}
           color="primary"
           size="small"
@@ -194,6 +195,7 @@ const Page = () => {
         apiUrl={reportDB.resolvedApiUrl}
         queryKey={`${reportDB.resolvedQueryKey}-${byUser}`}
         apiData={{ ...reportDB.resolvedApiData, ByUser: byUser }}
+        apiDataKey={reportDB.apiDataKey}
         simpleColumns={columns}
         actions={byUser ? byUserActions : byMailboxActions}
         cardButton={pageActions}
@@ -205,6 +207,6 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>
 
 export default Page

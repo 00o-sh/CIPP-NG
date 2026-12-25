@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import PropTypes from 'prop-types'
 import axios from 'axios'
 import {
@@ -21,18 +22,10 @@ import {
   Typography,
 } from '@mui/material'
 import { Grid } from '@mui/system'
-import {
-  ArrowBack,
-  ArrowForward,
-  ContentCopy,
-  ErrorOutlined,
-  Refresh,
-  TaskAlt,
-  WarningAmber,
-} from '@mui/icons-material'
 import { ApiGetCall, ApiPostCall } from '../../api/ApiCall'
 import { usePermissions } from '../../hooks/use-permissions'
 import { buildVersionedHeaders } from '../../utils/cippVersion'
+import { getCippError } from '../../utils/get-cipp-error'
 import { filterEligibleCopyLibraries } from '../../utils/sharepoint-library-copy-eligible'
 
 const POLL_MS = 20000
@@ -116,11 +109,11 @@ const LibraryCopyStatusPanel = ({ status, operationId, refreshing, onRefresh }) 
           color={statusMeta.chipColor}
           icon={
             statusKey === 'CompletedWithErrors' ? (
-              <WarningAmber />
+              <CippIcons.WarningAmber />
             ) : statusKey === 'Failed' ? (
-              <ErrorOutlined />
+              <CippIcons.ErrorOutlined />
             ) : isTerminal ? (
-              <TaskAlt />
+              <CippIcons.TaskAlt />
             ) : undefined
           }
           label={statusMeta.label}
@@ -129,7 +122,7 @@ const LibraryCopyStatusPanel = ({ status, operationId, refreshing, onRefresh }) 
         <Button
           size="small"
           variant="outlined"
-          startIcon={<Refresh />}
+          startIcon={<CippIcons.Refresh />}
           disabled={refreshing}
           onClick={onRefresh}
         >
@@ -200,7 +193,7 @@ const LibraryCopyStatusPanel = ({ status, operationId, refreshing, onRefresh }) 
             </Typography>
           </Grid>
           <Grid size={{ xs: 12, md: 2 }} sx={{ textAlign: { xs: 'left', md: 'center' } }}>
-            <ArrowForward color="action" />
+            <CippIcons.ArrowForward color="action" />
           </Grid>
           <Grid size={{ xs: 12, md: 5 }}>
             <Typography variant="overline" sx={{
@@ -376,7 +369,7 @@ const LibraryCopyPane = ({
               alignItems: "center",
               mb: 1
             }}>
-            <Button size="small" startIcon={<ArrowBack />} onClick={() => setView('sites')}>
+            <Button size="small" startIcon={<CippIcons.ArrowBack />} onClick={() => setView('sites')}>
               Sites
             </Button>
             <Typography variant="body2" noWrap sx={{
@@ -562,7 +555,7 @@ export const CippSharePointLibraryCopyDialog = ({
       setPreflight(result)
       setConfirmOpen(true)
     } catch (e) {
-      setError(e?.message ?? 'Preflight failed.')
+      setError(getCippError(e) ?? 'Preflight failed.')
     }
   }
 
@@ -581,7 +574,7 @@ export const CippSharePointLibraryCopyDialog = ({
       }
       setOperationId(result.OperationId)
     } catch (e) {
-      setError(e?.message ?? 'Failed to start copy.')
+      setError(getCippError(e) ?? 'Failed to start copy.')
     }
   }
 
@@ -628,7 +621,7 @@ export const CippSharePointLibraryCopyDialog = ({
         }
       } catch (e) {
         if (manual || !pollStoppedRef.current) {
-          setError(e?.message ?? 'Status poll failed.')
+          setError(getCippError(e) ?? 'Status poll failed.')
           if (!manual) stopPolling()
         }
       } finally {
@@ -732,7 +725,7 @@ export const CippSharePointLibraryCopyDialog = ({
             <Button
               variant="contained"
               color={conflictBehavior === 'Replace' ? 'warning' : 'primary'}
-              startIcon={<ContentCopy />}
+              startIcon={<CippIcons.ContentCopy />}
               disabled={!readyForReview || execApi.isPending}
               onClick={handleReview}
             >

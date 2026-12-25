@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { CippIcons } from "../../../../utils/icon-registry";
 import {
   Alert,
   Box,
@@ -20,7 +21,6 @@ import { Grid } from "@mui/system";
 import { Layout as DashboardLayout } from "../../../../layouts/index";
 import { useRouter } from "next/router";
 import { ApiGetCall, ApiPostCall } from "../../../../api/ApiCall";
-import { ArrowLeftIcon, CheckIcon } from "@heroicons/react/24/outline";
 import { CippHead } from "../../../../components/CippComponents/CippHead";
 import { CippApiResults } from "../../../../components/CippComponents/CippApiResults";
 
@@ -51,9 +51,12 @@ function normalizeConfigForBackend(config) {
     capitalizeWords: Boolean(config.capitalizeWords),
     appendNumber: Boolean(config.appendNumber),
     appendSpecialChar: Boolean(config.appendSpecialChar),
+    passwordNotifyEmail: Boolean(config.passwordNotifyEmail),
+    passwordNotifyWebhook: Boolean(config.passwordNotifyWebhook),
+    passwordNotifyPSA: Boolean(config.passwordNotifyPSA),
+    passwordLinksOnly: Boolean(config.passwordLinksOnly),
   };
 }
-
 
 const DEFAULT_CONFIG = {
   passwordType: PASSWORD_TYPES.CLASSIC,
@@ -68,6 +71,10 @@ const DEFAULT_CONFIG = {
   capitalizeWords: false,
   appendNumber: false,
   appendSpecialChar: false,
+  passwordNotifyEmail: false,
+  passwordNotifyWebhook: false,
+  passwordNotifyPSA: false,
+  passwordLinksOnly: false,
 };
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -103,6 +110,10 @@ const Page = () => {
         capitalizeWords: toBool(r.capitalizeWords, DEFAULT_CONFIG.capitalizeWords),
         appendNumber: toBool(r.appendNumber, DEFAULT_CONFIG.appendNumber),
         appendSpecialChar: toBool(r.appendSpecialChar, DEFAULT_CONFIG.appendSpecialChar),
+        passwordNotifyEmail: toBool(r.passwordNotifyEmail, false),
+        passwordNotifyWebhook: toBool(r.passwordNotifyWebhook, false),
+        passwordNotifyPSA: toBool(r.passwordNotifyPSA, false),
+        passwordLinksOnly: toBool(r.passwordLinksOnly, false),
       });
     }
   }, [passwordSetting.isSuccess, passwordSetting.data]);
@@ -140,18 +151,22 @@ const Page = () => {
         <Container maxWidth="lg">
           <Stack spacing={2}>
             <Stack spacing={2}>
-              <div
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
+              {/* wraps on narrow widths instead of clipping the title */}
+              <Stack
+                direction="row"
+                spacing={2}
+                useFlexGap
+                sx={{ flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}
               >
                 <Typography variant="h4">Password Configuration</Typography>
                 <Button
                   size="small"
-                  startIcon={<SvgIcon fontSize="small"><ArrowLeftIcon /></SvgIcon>}
+                  startIcon={<SvgIcon fontSize="small"><CippIcons.ArrowLeftIcon /></SvgIcon>}
                   onClick={handleBackToSettings}
                 >
                   Settings
                 </Button>
-              </div>
+              </Stack>
             </Stack>
 
             <Card>
@@ -183,7 +198,7 @@ const Page = () => {
                         color="primary"
                         onClick={handleSave}
                         disabled={passwordSave.isPending}
-                        startIcon={<SvgIcon fontSize="small"><CheckIcon /></SvgIcon>}
+                        startIcon={<SvgIcon fontSize="small"><CippIcons.CheckIcon /></SvgIcon>}
                       >
                         {passwordSave.isPending ? "Saving..." : "Save"}
                       </Button>
@@ -224,25 +239,25 @@ const Page = () => {
                         />
                       </Box>
                       <Grid container spacing={0}>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.includeUppercase} onChange={(e) => set("includeUppercase", e.target.checked)} />}
                             label={<Typography variant="body2">Uppercase (A-Z)</Typography>}
                           />
                         </Grid>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.includeLowercase} onChange={(e) => set("includeLowercase", e.target.checked)} />}
                             label={<Typography variant="body2">Lowercase (a-z)</Typography>}
                           />
                         </Grid>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.includeDigits} onChange={(e) => set("includeDigits", e.target.checked)} />}
                             label={<Typography variant="body2">Digits (0-9)</Typography>}
                           />
                         </Grid>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.includeSpecialChars} onChange={(e) => set("includeSpecialChars", e.target.checked)} />}
                             label={<Typography variant="body2">Special Characters</Typography>}
@@ -262,61 +277,66 @@ const Page = () => {
                     </>
                   ) : (
                     <>
-                      <Stack direction="row" spacing={1} sx={{
-                        alignItems: "center"
-                      }}>
-                        <TextField
-                          label="Words"
-                          value={config.wordCount}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            if (value === '' || /^\d+$/.test(value)) {
-                              set("wordCount", value);
-                            }
-                          }}
-                          size="small"
-                          sx={{ width: 120, maxWidth: 160 }}
-                          error={config.wordCount === ''}
-                          helperText={config.wordCount === '' ? "Word count cannot be empty" : ""}
-                          slotProps={{
-                            htmlInput: {
-                              style: { height: "40px" },
-                              min: 2,
-                              max: 10
-                            }
-                          }}
-                        />
-                        <TextField
-                          label="Separator"
-                          value={config.separator}
-                          onChange={(e) => set("separator", e.target.value)}
-                          size="small"
-                          sx={{ maxWidth: 120 }}
-                        />
+                      {/* full width fields stacked on xs; helper text moves below instead of squeezing inline */}
+                      <Stack spacing={1}>
+                        <Stack
+                          direction={{ xs: "column", sm: "row" }}
+                          spacing={1}
+                          useFlexGap
+                          sx={{ alignItems: { xs: "stretch", sm: "center" }, flexWrap: "wrap" }}
+                        >
+                          <TextField
+                            label="Words"
+                            value={config.wordCount}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (value === '' || /^\d+$/.test(value)) {
+                                set("wordCount", value);
+                              }
+                            }}
+                            size="small"
+                            sx={{ width: { xs: "100%", sm: 120 }, maxWidth: { xs: "100%", sm: 160 } }}
+                            error={config.wordCount === ''}
+                            helperText={config.wordCount === '' ? "Word count cannot be empty" : ""}
+                            slotProps={{
+                              htmlInput: {
+                                style: { height: "40px" },
+                                min: 2,
+                                max: 10
+                              }
+                            }}
+                          />
+                          <TextField
+                            label="Separator"
+                            value={config.separator}
+                            onChange={(e) => set("separator", e.target.value)}
+                            size="small"
+                            sx={{ width: { xs: "100%", sm: "auto" }, maxWidth: { xs: "100%", sm: 120 } }}
+                          />
+                        </Stack>
                         <Typography
                           variant="caption"
                           sx={{
                             color: "text.secondary",
-                            fontSize: '0.75rem',
-                            whiteSpace: 'nowrap'
+                            fontSize: '0.75rem'
                           }}>
                           Allowed: single space, empty, or !@#$%^&*()-_=+/
                         </Typography>
                       </Stack>
                       <Grid container spacing={0}>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.capitalizeWords} onChange={(e) => set("capitalizeWords", e.target.checked)} />}
                             label={<Typography variant="body2">Capitalize words</Typography>}
                           />
                         </Grid>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.appendNumber} onChange={(e) => set("appendNumber", e.target.checked)} />}
                             label={<Typography variant="body2">Append number</Typography>}
                           />
                         </Grid>
-                        <Grid size={{ sm: 6, xs: 12 }}>
+                        <Grid size={{ sm: 4, xs: 12 }}>
                           <FormControlLabel
                             control={<Switch size="small" checked={config.appendSpecialChar} onChange={(e) => set("appendSpecialChar", e.target.checked)} />}
                             label={<Typography variant="body2">Append Special Character</Typography>}
@@ -335,6 +355,50 @@ const Page = () => {
                       )}
                     </>
                   )}
+                  <Divider />
+                  <Typography variant="subtitle2">Passwords in task notifications</Typography>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    Scheduled user creation, password resets, onboarding and offboarding can send their
+                    results by email, webhook or PSA. Choose where new passwords may be included.
+                    Passwords are never saved with task results, and passwords set from a page are
+                    always shown on screen.
+                  </Typography>
+                  <Grid container spacing={0}>
+                    {[
+                      { field: "passwordNotifyEmail", label: "Email" },
+                      { field: "passwordNotifyWebhook", label: "Webhook" },
+                      { field: "passwordNotifyPSA", label: "PSA" },
+                    ].map(({ field, label }) => (
+                      <Grid key={field} size={{ sm: 4, xs: 12 }}>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              size="small"
+                              checked={config[field]}
+                              onChange={(e) => set(field, e.target.checked)}
+                            />
+                          }
+                          label={<Typography variant="body2">{label}</Typography>}
+                        />
+                      </Grid>
+                    ))}
+                    <Grid size={12}>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            size="small"
+                            checked={config.passwordLinksOnly}
+                            onChange={(e) => set("passwordLinksOnly", e.target.checked)}
+                          />
+                        }
+                        label={<Typography variant="body2">Only send Password Push links</Typography>}
+                      />
+                    </Grid>
+                  </Grid>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    When on, a password is only sent as a Password Push link. If Password Push is not set
+                    up, or a link could not be created, the password is left out.
+                  </Typography>
                 </Stack>
                 <CippApiResults apiObject={passwordSave} />
               </CardContent>
@@ -346,6 +410,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

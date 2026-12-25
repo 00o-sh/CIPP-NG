@@ -95,6 +95,7 @@ function Invoke-ExecScheduleMailboxVacation {
             ScheduledTime = [int64]$StartDate
             PostExecution = $Request.Body.postExecution
             Reference     = $Request.Body.reference
+            PsaTicketId   = $Request.Body.PsaTicketId
         }
 
         Add-CIPPScheduledTask -Task $AddTaskBody -hidden $false
@@ -119,11 +120,13 @@ function Invoke-ExecScheduleMailboxVacation {
             ScheduledTime = [int64]$EndDate
             PostExecution = $Request.Body.postExecution
             Reference     = $Request.Body.reference
+            PsaTicketId   = $Request.Body.PsaTicketId
         }
 
         Add-CIPPScheduledTask -Task $RemoveTaskBody -hidden $false
 
         $Result = "Successfully scheduled mailbox vacation mode for $DelegateDisplay -> $OwnerDisplay."
+        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev 'Info'
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-CippException -Exception $_

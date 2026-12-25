@@ -3,9 +3,10 @@ import { useForm } from "react-hook-form";
 import { ApiGetCall } from "../../../../../api/ApiCall";
 import { useEffect } from "react";
 import { useRouter } from "next/router";
-import { Box } from "@mui/material";
+import { Alert, Box, Card, Container } from "@mui/material";
 import CippFormPage from "../../../../../components/CippFormPages/CippFormPage";
 import CippAddEditTenantGroups from "../../../../../components/CippComponents/CippAddEditTenantGroups";
+import CippCustomVariables from "../../../../../components/CippComponents/CippCustomVariables";
 
 const Page = () => {
   const router = useRouter();
@@ -18,6 +19,9 @@ const Page = () => {
     url: id ? `/api/ListTenantGroups?groupId=${id}` : null,
     queryKey: id ? `TenantGroupProperties_${id}` : null,
   });
+
+  const cannotManage = groupDetails.data?.CanManageGroups === false;
+  const isOnboardingGroup = groupDetails.data?.Results?.[0]?.Name === "Excluded onboarded tenants";
 
   useEffect(() => {
     if (groupDetails.isSuccess && groupDetails.data) {
@@ -44,6 +48,7 @@ const Page = () => {
           formattedDynamicRules = rules.map((rule) => {
             // Handle value - it's always an array of objects from the backend
             let valueForForm;
+            let operator = rule.operator;
 
             // Special handling for custom variables (nested structure with variableName and value)
             if (
@@ -65,16 +70,22 @@ const Page = () => {
               valueForForm = rule.value.map((item) => ({
                 label: item.label || item.value || item,
                 value: item.value || item,
+                guid: item.guid,
               }));
-              // For single selection operators, take just the first item
-              if (rule.operator === "eq" || rule.operator === "ne") {
-                valueForForm = valueForForm[0];
+              // Equals/Not Equals take one value; one saved with several is evaluated as In/Not In, so show it that way
+              if (operator === "eq" || operator === "ne") {
+                if (valueForForm.length > 1) {
+                  operator = operator === "eq" ? "in" : "notIn";
+                } else {
+                  valueForForm = valueForForm[0];
+                }
               }
             } else if (typeof rule.value === "object" && rule.value?.value) {
               // If it's a single object with a value property
               valueForForm = {
                 label: rule.value.label || rule.value.value,
                 value: rule.value.value,
+                guid: rule.value.guid,
               };
             } else {
               // Simple value
@@ -99,6 +110,8 @@ const Page = () => {
                     ? "Custom Variable"
                     : rule.property === "gdapRelationshipAge"
                     ? "GDAP Relationship Age (days)"
+                    : rule.property === "mailProvider"
+                    ? "Mail Provider"
                     : rule.property,
                 value: rule.property,
                 type:
@@ -114,32 +127,34 @@ const Page = () => {
                     ? "customVariable"
                     : rule.property === "gdapRelationshipAge"
                     ? "gdapAge"
+                    : rule.property === "mailProvider"
+                    ? "mailProvider"
                     : "unknown",
               },
               operator: {
                 label:
-                  rule.operator === "eq"
+                  operator === "eq"
                     ? "Equals"
-                    : rule.operator === "ne"
+                    : operator === "ne"
                     ? "Not Equals"
-                    : rule.operator === "in"
+                    : operator === "in"
                     ? "In"
-                    : rule.operator === "notIn"
+                    : operator === "notIn"
                     ? "Not In"
-                    : rule.operator === "like"
+                    : operator === "like"
                     ? "Contains"
-                    : rule.operator === "notlike"
+                    : operator === "notlike"
                     ? "Does Not Contain"
-                    : rule.operator === "gt"
+                    : operator === "gt"
                     ? "Greater Than"
-                    : rule.operator === "ge"
+                    : operator === "ge"
                     ? "Greater Than or Equal"
-                    : rule.operator === "lt"
+                    : operator === "lt"
                     ? "Less Than"
-                    : rule.operator === "le"
+                    : operator === "le"
                     ? "Less Than or Equal"
-                    : rule.operator,
-                value: rule.operator,
+                    : operator,
+                value: operator,
               },
               value: valueForForm,
             };
@@ -188,31 +203,55 @@ const Page = () => {
   };
 
   return (
-    <CippFormPage
-      title={`Tenant Group${
-        groupDetails.isSuccess && groupDetails?.data?.Results?.[0]?.Name
-          ? ` - ${groupDetails.data.Results[0].Name}`
-          : ""
-      }`}
-      backButtonTitle="Tenant Groups"
-      formControl={formControl}
-      postUrl="/api/ExecTenantGroup"
-      queryKey={[`TenantGroupProperties_${id}`, "TenantGroupListPage"]}
-      customDataformatter={customDataFormatter}
-      formPageType="Edit"
-    >
-      <Box sx={{ width: "100%" }}>
-        <CippAddEditTenantGroups
-          formControl={formControl}
-          title="Tenant Group"
-          backButtonTitle="Tenant Groups"
-          hideSubmitButton={true}
-        />
-      </Box>
-    </CippFormPage>
+    <>
+      <CippFormPage
+        title={`Tenant Group${
+          groupDetails.isSuccess && groupDetails?.data?.Results?.[0]?.Name
+            ? ` - ${groupDetails.data.Results[0].Name}`
+            : ""
+        }`}
+        backButtonTitle="Tenant Groups"
+        formControl={formControl}
+        postUrl="/api/ExecTenantGroup"
+        queryKey={[`TenantGroupProperties_${id}`, "TenantGroupListPage"]}
+        customDataformatter={customDataFormatter}
+        formPageType={cannotManage ? "View" : "Edit"}
+        hideSubmit={cannotManage}
+      >
+        <Box sx={{ width: "100%" }}>
+          {cannotManage && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              You can view this group, but its settings, rules and bulk membership can only be
+              changed by an administrator. To add or remove a single tenant, open that tenant's Edit
+              Tenant page.
+            </Alert>
+          )}
+          {isOnboardingGroup && !cannotManage && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Managed by tenant onboarding. Remove a tenant to apply All Tenants standards and baselines to it again.
+            </Alert>
+          )}
+          <CippAddEditTenantGroups
+            membersOnly={isOnboardingGroup}
+            formControl={formControl}
+            title="Tenant Group"
+            backButtonTitle="Tenant Groups"
+            hideSubmitButton={true}
+          />
+        </Box>
+      </CippFormPage>
+      {/* Outside the form page: the variable dialogs submit their own forms. */}
+      {id && (
+        <Container maxWidth="lg" sx={{ pb: 4 }}>
+          <Card>
+            <CippCustomVariables id={`group:${id}`} />
+          </Card>
+        </Container>
+      )}
+    </>
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

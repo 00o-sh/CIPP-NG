@@ -1,9 +1,9 @@
 # Graph Explorer
 
-The Graph Explorer builds ad hoc reports directly from the Microsoft Graph API. Rather than returning a raw JSON representation of the Graph object, it renders the response as a table with the usual sorting, filtering and export options. Run one of the built-in queries, load a preset you or a colleague has saved, or craft your own request to customise the data to your liking. Results are always scoped to the tenant chosen in the tenant-select.md.
+The Graph Explorer builds ad hoc reports directly from the Microsoft Graph API. Rather than returning a raw JSON representation of the Graph object, it renders the response as a table with the usual sorting, filtering and export options. Run one of the built-in queries, load a preset you or a colleague has saved, or craft your own request to customise the data to your liking. Results are always scoped to the tenant chosen in [tenant-select.md](../../shared-features/menu-bar/tenant-select.md "mention").
 
 {% hint style="warning" %}
-Graph Explorer is a moderately advanced tool. Understanding the Microsoft Graph API and the various ways to influence its output can be difficult. If you get stuck crafting a query, please don't hesitate to ask questions in the CyberDrain Discord server, or contact support if you are a sponsoring user or organisation.
+Graph Explorer is a moderately advanced tool. Understanding the Microsoft Graph API and the various ways to influence its output can be difficult. If you get stuck crafting a query, please don't hesitate to ask questions in the CyberDrain Discord server, or contact support if you or your organisation has an active subscription.
 {% endhint %}
 
 ## Microsoft Graph
@@ -14,13 +14,17 @@ Microsoft Graph is the source of the data for much of CIPP and is the vehicle fo
 
 {% embed url="https://learn.microsoft.com/en-us/graph/api/overview?view=graph-rest-beta" %}
 
+{% hint style="warning" %}
+Endpoints that return customer content are blocked, and a query against one fails with a **Graph endpoint blocked** error instead of returning results. This includes mail messages and attachments, Teams chats and meetings, calendar events, personal contacts, files in OneDrive and SharePoint (including sharing links and raw file content), SharePoint pages and list items, OneNote, To Do and Planner tasks, group conversations, call records, Copilot interactions, Bookings customers, and eDiscovery. The same block applies when such data is pulled in through **Expand**, and to scheduled reports.
+{% endhint %}
+
 ## Action Buttons
 
 The **Select a query** dropdown lists every query available to you, grouped into **Built-In** (shipped with CIPP) and **Custom** (presets you have saved, plus presets other users in your instance have shared). Choosing a query loads its parameters but does not run it.
 
 **Run** executes the currently loaded query against the selected tenant. The button stays disabled until you have either chosen a query from the dropdown or applied one from the **Edit Query** flyout. Selecting a different query from the dropdown discards any unapplied edits, so **Run** always uses the preset as saved.
 
-**View JSON** replaces the results table with a read-only JSON editor showing the raw Graph response, useful for inspecting nested properties that the table flattens. The button becomes **View Table** to switch back. The query bar stays available in both views.
+**View JSON** replaces the results table with a read-only JSON editor showing the raw Graph response, useful for inspecting nested properties that the table flattens. The button becomes **View Table** to switch back. The query bar stays available in both views. With **All Tenants** selected, results arrive in pages and the JSON view keeps loading them until the full set is shown.
 
 <details>
 
@@ -40,7 +44,7 @@ Opens the **Graph Explorer Query** flyout, where you can build a request from sc
 | Order By                       | The sort order to request from Graph, for example `displayName asc`.                                                                                                                                                                                                                                                                        |
 | Format                         | The `$format` parameter for report data, for example `application/json`.                                                                                                                                                                                                                                                                    |
 | Reverse Tenant Lookup          | Resolves tenant identifiers found in the results back to tenant names and adds the details as a `TenantInfo` property. Useful for reports that reference tenants by ID, such as guest or cross-tenant data.                                                                                                                                 |
-| Reverse Tenant Lookup Property | The property holding the tenant identifier to resolve, defaulting to `tenantId`. Only shown when **Reverse Tenant Lookup** is enabled.                                                                                                                                                                                                      |
+| Reverse Tenant Lookup Property | The property holding the tenant identifier to resolve, defaulting to `tenantId`. Only shown when **Reverse Tenant Lookup** is enabled. Values that are not tenant IDs are left unresolved.                                                                                                                                                  |
 | Disable Pagination             | Returns only the first page of results instead of following `@odata.nextLink` until the full set is retrieved. Useful for sampling a large endpoint quickly.                                                                                                                                                                                |
 | Use $count                     | Adds the `$count` parameter to the request. Some `$filter` and `$search` expressions require it.                                                                                                                                                                                                                                            |
 | As App                         | Runs the request using the application identity instead of the delegated one. Some endpoints only return data, or only return complete data, when called as the application.                                                                                                                                                                |

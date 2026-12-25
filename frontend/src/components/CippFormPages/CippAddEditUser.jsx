@@ -1,20 +1,29 @@
 import { Alert, Divider, InputAdornment, Typography } from '@mui/material'
+import { CippIcons } from '../../utils/icon-registry'
 import CippFormComponent from '../CippComponents/CippFormComponent'
 import { getCippValidator } from '../../utils/get-cipp-validator'
 import { toAutoCompleteOptions } from '../../utils/to-autocomplete-options'
+import { generateUsername } from '../../utils/generate-username'
 import { CippFormCondition } from '../CippComponents/CippFormCondition'
 import { CippFormDomainSelector } from '../CippComponents/CippFormDomainSelector'
 import { CippFormUserSelector } from '../CippComponents/CippFormUserSelector'
 import countryList from '../../data/countryList.json'
-import { CippFormLicenseSelector } from '../CippComponents/CippFormLicenseSelector'
+import {
+  CippFormLicenseSelector,
+  getLicenseOptionLabel,
+  licenseRequestData,
+} from '../CippComponents/CippFormLicenseSelector'
 import { Grid } from '@mui/system'
 import { ApiGetCall } from '../../api/ApiCall'
 import { useSettings } from '../../hooks/use-settings'
 import { useQueryClient } from '@tanstack/react-query'
 import { useWatch } from 'react-hook-form'
+import {
+  filterCspSubscriptionsByLicence,
+  getSingleCspLicenceMatch,
+} from '../../utils/filter-csp-subscriptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
-import { Sync } from '@mui/icons-material'
 
 // Exchange only sends a sharing invitation for these calendar access levels.
 const sharedCalendarPermissionOptions = [
@@ -40,6 +49,24 @@ const sharedMailboxApi = (tenantDomain) => ({
   valueField: 'UPN',
 })
 
+const sharePointSiteRoleOptions = [
+  { label: 'Members', value: 'Members' },
+  { label: 'Owners', value: 'Owners' },
+  { label: 'Visitors', value: 'Visitors' },
+]
+
+const sharePointSiteApi = (tenantDomain) => ({
+  queryKey: `SharePointSites-${tenantDomain}`,
+  url: '/api/ListSites',
+  data: { type: 'SharePointSiteUsage' },
+  labelField: (option) => `${option.displayName} (${option.webUrl})`,
+  valueField: 'webUrl',
+  addedField: {
+    rootWebTemplate: 'rootWebTemplate',
+    ownerPrincipalName: 'ownerPrincipalName',
+  },
+})
+
 const CippAddEditUser = (props) => {
   const { formControl, userSettingsDefaults, formType = 'add' } = props
   const tenantDomain = useSettings().currentTenant
@@ -56,7 +83,6 @@ const CippAddEditUser = (props) => {
   const userTemplates = ApiGetCall({
     url: `/api/ListNewUserDefaults?TenantFilter=${tenantDomain}`,
     queryKey: `UserDefaults-${tenantDomain}`,
-    refetchOnMount: false,
     refetchOnReconnect: false,
     enabled: formType === 'add',
   })
@@ -66,6 +92,70 @@ const CippAddEditUser = (props) => {
     refetchOnMount: false,
     refetchOnReconnect: false,
   })
+  // One CSP provider is active at a time; External CSP posts its SKU as cspLicense.
+  const isExternalCsp =
+    integrationSettings?.data?.ExternalCSP?.Enabled === true
+  const cspLicenceLabel = isExternalCsp ? 'CSP' : 'Sherweb'
+  const cspTermsParty = isExternalCsp ? 'your CSP provider' : 'Sherweb'
+  // The Microsoft licences being bought: selected with no seats left.
+  const selectedLicences = useWatch({
+    control: formControl.control,
+    name: 'licenses',
+  })
+  // Seat counts as they are now: a licence from a template or the user's current licences
+  // carries an old count, or none, in its label.
+  const currentLicences = ApiGetCall({
+    url: '/api/ListLicenses',
+    data: { tenantFilter: tenantDomain, ...licenseRequestData },
+    queryKey: `ListLicenses-${tenantDomain}-counts`,
+  })
+  const licencesBySku = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(currentLicences.data) ? currentLicences.data : []).map(
+          (sku) => [sku.skuId, sku]
+        )
+      ),
+    [currentLicences.data]
+  )
+  // On edit, a licence the user already holds takes no new seat.
+  const heldLicences = new Set(
+    formType === 'edit'
+      ? (formControl.formState.defaultValues?.licenses ?? []).map(
+          (licence) => licence?.value
+        )
+      : []
+  )
+  const licencesToBuy = (
+    Array.isArray(selectedLicences) ? selectedLicences : []
+  )
+    .filter((licence) => {
+      if (heldLicences.has(licence?.value)) return false
+      const sku = licencesBySku.get(licence?.value)
+      return sku !== undefined && Number(sku.availableUnits) <= 0
+    })
+    .map((licence) => licence.value)
+
+  useEffect(() => {
+    if (!Array.isArray(selectedLicences) || licencesBySku.size === 0) return
+    let changed = false
+    const resolved = selectedLicences.map((licence) => {
+      const sku = licencesBySku.get(licence?.value)
+      const label = sku ? getLicenseOptionLabel(sku) : licence?.label
+      if (label === licence?.label) return licence
+      changed = true
+      return { ...licence, label }
+    })
+    if (changed) formControl.setValue('licenses', resolved)
+  }, [selectedLicences, licencesBySku, formControl])
+
+  // The purchase fields go when no selected licence needs buying, so nothing is bought by mistake.
+  useEffect(() => {
+    if (licencesToBuy.length > 0) return
+    for (const field of ['sherweb', 'sherwebLicense', 'cspLicense']) {
+      if (formControl.getValues(field)) formControl.setValue(field, null)
+    }
+  }, [licencesToBuy.length, formControl])
 
   // Get all groups the is the user is a member of
   const userGroups = ApiGetCall({
@@ -107,6 +197,21 @@ const CippAddEditUser = (props) => {
     control: formControl.control,
     name: 'id',
   })
+  // Watched so a later form reset (the user query refetches after a save and on mount) re-seeds
+  // the customData.* fields: reset wipes them, and without this the effect would not run again
+  // because the user id did not change, leaving a saved value showing as unset.
+  const manualAttributeNames = useMemo(
+    () =>
+      currentTenantManualMappings
+        .map((mapping) => mapping.customDataAttribute?.value)
+        .filter(Boolean),
+    [currentTenantManualMappings]
+  )
+  const manualAttributeValues = useWatch({
+    control: formControl.control,
+    name: manualAttributeNames,
+  })
+  const manualAttributeValuesKey = JSON.stringify(manualAttributeValues ?? [])
   useEffect(() => {
     if (
       formType === 'add' ||
@@ -124,7 +229,12 @@ const CippAddEditUser = (props) => {
         formControl.setValue(`customData.${attribute}`, value)
       }
     })
-  }, [formType, currentUserObjectId, currentTenantManualMappings])
+  }, [
+    formType,
+    currentUserObjectId,
+    currentTenantManualMappings,
+    manualAttributeValuesKey,
+  ])
 
   // Make new list of groups by removing userGroups from tenantGroups
   const filteredTenantGroups = useMemo(() => {
@@ -175,6 +285,31 @@ const CippAddEditUser = (props) => {
     AddToGroups: watcher[3],
   }
 
+  // On edit, an empty licence box posts the same payload as "no licence change", which the
+  // backend skips. Clearing the last licence therefore switches on Remove all licenses.
+  const [licensesValue, removeLicensesValue] = useWatch({
+    control: formControl.control,
+    name: ['licenses', 'removeLicenses'],
+  })
+  const originalLicenseCount =
+    formControl.formState.defaultValues?.licenses?.length ?? 0
+  const hasLicenses = Array.isArray(licensesValue)
+    ? licensesValue.length > 0
+    : Boolean(licensesValue)
+  const lastLicenseCleared =
+    formType === 'edit' && originalLicenseCount > 0 && !hasLicenses
+  const autoRemoveLicensesRef = useRef(false)
+  useEffect(() => {
+    if (lastLicenseCleared && !autoRemoveLicensesRef.current) {
+      autoRemoveLicensesRef.current = true
+      formControl.setValue('removeLicenses', true, { shouldDirty: true })
+    } else if (!lastLicenseCleared && autoRemoveLicensesRef.current) {
+      // Only undo our own switch, so a licence added back is not stripped on submit.
+      autoRemoveLicensesRef.current = false
+      formControl.setValue('removeLicenses', false)
+    }
+  }, [lastLicenseCleared])
+
   // Duplicate-username warning. The Users table already pulled the tenant's user list into the
   // tanstack cache when it loaded, so this reads that cache and makes no API request. The entry
   // is an infinite query (the table pages through nextLinks), so every page must be flattened -
@@ -217,54 +352,6 @@ const CippAddEditUser = (props) => {
     queryClient,
   ])
 
-  // Helper function to generate username from template format
-  const generateUsername = (
-    format,
-    firstName,
-    lastName,
-    spaceHandling = 'keep',
-    spaceReplacement = ''
-  ) => {
-    if (!format || !firstName || !lastName) return ''
-
-    // Ensure format is a string
-    const formatString = typeof format === 'string' ? format : String(format)
-
-    let username = formatString
-
-    // Replace %FirstName[n]% patterns (extract first n characters per word)
-    username = username.replace(/%FirstName\[(\d+)\]%/gi, (match, num) => {
-      const n = parseInt(num)
-      return firstName
-        .split(/\s+/)
-        .map((word) => word.substring(0, n))
-        .join('');
-    })
-
-    // Replace %LastName[n]% patterns (extract first n characters per word)
-    username = username.replace(/%LastName\[(\d+)\]%/gi, (match, num) => {
-      const n = parseInt(num)
-      return lastName
-        .split(/\s+/)
-        .map((word) => word.substring(0, n))
-        .join('');
-    })
-
-    // Replace %FirstName% and %LastName%
-    username = username.replace(/%FirstName%/gi, firstName)
-    username = username.replace(/%LastName%/gi, lastName)
-
-    // Apply optional space handling
-    if (spaceHandling === 'remove') {
-      username = username.replace(/\s+/g, '')
-    } else if (spaceHandling === 'replace') {
-      username = username.replace(/\s+/g, spaceReplacement || '')
-    }
-
-    // Convert to lowercase
-    return username.toLowerCase()
-  }
-
   const validateOtherMails = (value) => {
     if (!value || (Array.isArray(value) && value.length === 0)) {
       return true
@@ -299,7 +386,10 @@ const CippAddEditUser = (props) => {
           displayName += selectedTemplate.displayName
         }
 
-        formControl.setValue('displayName', displayName, { shouldDirty: true })
+        formControl.setValue('displayName', displayName, {
+          shouldDirty: true,
+          shouldValidate: true,
+        })
       }
 
       // Auto-generate username if template has usernameFormat
@@ -336,6 +426,7 @@ const CippAddEditUser = (props) => {
           if (generatedUsername) {
             formControl.setValue('username', generatedUsername, {
               shouldDirty: true,
+              shouldValidate: true,
             })
           }
         }
@@ -424,9 +515,15 @@ const CippAddEditUser = (props) => {
         ? value.length > 0
         : value !== undefined && value !== null && value !== ''
       if (hasValue) {
-        formControl.setValue(fieldName, value, { shouldDirty: true })
+        formControl.setValue(fieldName, value, {
+          shouldDirty: true,
+          shouldValidate: true,
+        })
       } else if (isSwitch) {
-        formControl.setValue(fieldName, emptyValue, { shouldDirty: true })
+        formControl.setValue(fieldName, emptyValue, {
+          shouldDirty: true,
+          shouldValidate: true,
+        })
       }
     }
 
@@ -453,6 +550,7 @@ const CippAddEditUser = (props) => {
     )
 
     applyField('jobTitle', template.jobTitle)
+    applyField('addedAliases', template.addedAliases)
     applyField('streetAddress', template.streetAddress)
     applyField('city', template.city)
     applyField('state', template.state)
@@ -461,6 +559,8 @@ const CippAddEditUser = (props) => {
     applyField('companyName', template.companyName)
     applyField('department', template.department)
     applyField('mobilePhone', template.mobilePhone)
+    applyField('Autopassword', template.Autopassword === true, false)
+    applyField('MustChangePass', template.MustChangePass === true, false)
     applyField('perUserMfa', template.perUserMfa === true, false)
 
     const templateBusinessPhone = Array.isArray(template.businessPhones)
@@ -531,6 +631,16 @@ const CippAddEditUser = (props) => {
       )[0] ?? null,
       null
     )
+    applyField('sharePointSites', toAutoCompleteOptions(template.sharePointSites), [])
+    applyField(
+      'sharePointSiteRole',
+      toAutoCompleteOptions(template.sharePointSiteRole, sharePointSiteRoleOptions)[0] ?? null,
+      null
+    )
+    applyField('setManager', toAutoCompleteOptions(template.setManager)[0] ?? null, null)
+    if (userSettingsDefaults?.userAttributes?.some((attribute) => attribute.value === 'sponsor')) {
+      applyField('setSponsor', toAutoCompleteOptions(template.setSponsor)[0] ?? null, null)
+    }
 
     // Custom user attributes. On a switch, clear every known attribute field
     // first so attributes the new template doesn't define don't linger, then
@@ -607,7 +717,7 @@ const CippAddEditUser = (props) => {
                   : []
               }
               customAction={{
-                icon: <Sync />,
+                icon: <CippIcons.Sync />,
                 tooltip: 'Refresh templates',
                 onClick: () => {
                   userTemplates.refetch()
@@ -802,15 +912,10 @@ const CippAddEditUser = (props) => {
           showRefresh={true}
         />
       </Grid>
-      {integrationSettings?.data?.Sherweb?.Enabled === true && (
-        <>
-          <CippFormCondition
-            formControl={formControl}
-            field="licenses"
-            compareType="labelContains"
-            compareValue="(0 available)"
-            labelCompare={true}
-          >
+      {(integrationSettings?.data?.Sherweb?.Enabled === true ||
+        isExternalCsp) &&
+        licencesToBuy.length > 0 && (
+          <>
             <Grid size={{ xs: 12, sm: 6 }}>
               <CippFormComponent
                 type="switch"
@@ -827,32 +932,57 @@ const CippAddEditUser = (props) => {
             >
               <Grid size={{ xs: 12 }}>
                 <Alert severity="info">
-                  This will Purchase a new Sherweb License for the user,
-                  according to the terms and conditions with Sherweb. When the
-                  license becomes available, CIPP will assign the license to
-                  this user.
+                  This will Purchase a new {cspLicenceLabel} License for the
+                  user, according to the terms and conditions with{' '}
+                  {cspTermsParty}. When the license becomes available, CIPP will
+                  assign the license to this user.
                 </Alert>
               </Grid>
               <Grid size={{ xs: 12 }}>
                 <CippFormComponent
                   type="autoComplete"
+                  // Options are filtered when they load, so remount when the licences change.
+                  key={`csp-${licencesToBuy.join(',')}`}
+                  noOptionsText={`No ${cspLicenceLabel} subscriptions found for this tenant. Only licences the tenant already has with ${cspTermsParty} can be purchased here.`}
                   api={{
-                    queryKey: `SKU-${tenantDomain}`,
+                    // Add Subscription caches the full catalogue under SKU-<tenant>.
+                    queryKey: `CurrentSKU-${tenantDomain}`,
                     url: '/api/ListCSPsku',
                     data: { currentSkuOnly: true },
+                    showRefresh: true,
                     labelField: (option) =>
-                      `${option?.productName} (${option?.sku})`,
+                      `${option?.productName ?? option?.name} (${option?.sku})`,
                     valueField: 'sku',
+                    // External CSP providers can tag subscriptions with the Microsoft skuId.
+                    ...(isExternalCsp && {
+                      dataFilter: (options) => {
+                        const match = getSingleCspLicenceMatch(
+                          options,
+                          licencesToBuy
+                        )
+                        if (match) {
+                          formControl.setValue('cspLicense', match)
+                        }
+                        return filterCspSubscriptionsByLicence(
+                          options,
+                          licencesToBuy
+                        )
+                      },
+                    }),
                   }}
-                  label="Sherweb License"
-                  name="sherwebLicense"
+                  label={`${cspLicenceLabel} License`}
+                  name={isExternalCsp ? 'cspLicense' : 'sherwebLicense'}
+                  // Without a SKU the backend assigns straight away instead of purchasing.
+                  required={true}
+                  validators={{
+                    required: `Select the ${cspLicenceLabel} licence to purchase, or turn off the purchase switch`,
+                  }}
                   formControl={formControl}
                 />
               </Grid>
             </CippFormCondition>
-          </CippFormCondition>
-        </>
-      )}
+          </>
+        )}
       <Grid size={{ xs: 12, sm: 6 }}>
         <CippFormComponent
           type="switch"
@@ -861,6 +991,20 @@ const CippAddEditUser = (props) => {
           formControl={formControl}
         />
       </Grid>
+      {lastLicenseCleared && (
+        <Grid size={{ xs: 12 }}>
+          {removeLicensesValue ? (
+            <Alert severity="warning">
+              All licenses will be removed from this user when you submit.
+            </Alert>
+          ) : (
+            <Alert severity="info">
+              Licenses will not be changed. Turn on Remove all licenses to take
+              the last license off this user.
+            </Alert>
+          )}
+        </Grid>
+      )}
       <Grid size={{ xs: 12 }}>
         <CippFormComponent
           type="textField"
@@ -1089,7 +1233,7 @@ const CippAddEditUser = (props) => {
           creatable={false}
           formControl={formControl}
           customAction={{
-            icon: <Sync />,
+            icon: <CippIcons.Sync />,
             tooltip: 'Refresh groups',
             onClick: () => {
               tenantGroups.refetch()
@@ -1151,6 +1295,30 @@ const CippAddEditUser = (props) => {
               formControl={formControl}
             />
           </Grid>
+          <Grid size={{ xs: 12, md: 8 }}>
+            <CippFormComponent
+              type="autoComplete"
+              label="SharePoint Sites"
+              name="sharePointSites"
+              multiple={true}
+              creatable={false}
+              api={sharePointSiteApi(tenantDomain)}
+              helperText="The user is added to these sites 15 minutes after creation, once the account has replicated to SharePoint."
+              formControl={formControl}
+            />
+          </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <CippFormComponent
+              type="autoComplete"
+              label="SharePoint Site Role"
+              name="sharePointSiteRole"
+              multiple={false}
+              creatable={false}
+              options={sharePointSiteRoleOptions}
+              helperText="Defaults to Members."
+              formControl={formControl}
+            />
+          </Grid>
         </>
       )}
       {formType === 'edit' && (
@@ -1171,7 +1339,7 @@ const CippAddEditUser = (props) => {
             creatable={false}
             formControl={formControl}
             customAction={{
-              icon: <Sync />,
+              icon: <CippIcons.Sync />,
               tooltip: 'Refresh groups',
               onClick: () => {
                 tenantGroups.refetch()
@@ -1275,6 +1443,12 @@ const CippAddEditUser = (props) => {
                 type="switch"
                 label="Send results to PSA"
                 name="postExecution.psa"
+                formControl={formControl}
+              />
+              <CippFormComponent
+                type="switch"
+                label="Push notification to my devices"
+                name="postExecution.push"
                 formControl={formControl}
               />
               <CippFormComponent

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CippIcons } from '../../../utils/icon-registry'
 import { useRouter } from 'next/router'
 import {
   Alert,
@@ -15,18 +16,6 @@ import {
   Typography,
 } from '@mui/material'
 import { Grid } from '@mui/system'
-import {
-  Add,
-  ContentCopy,
-  Delete,
-  Edit,
-  FolderOpen,
-  Launch,
-  Lock,
-  ManageAccounts,
-  RestoreFromTrash,
-  Storage as StorageIcon,
-} from '@mui/icons-material'
 import Link from 'next/link'
 import { Layout as DashboardLayout } from '../../../layouts/index'
 import { CippHead } from '../../../components/CippComponents/CippHead'
@@ -40,7 +29,7 @@ import { CippSharePointFolderView } from '../../../components/CippComponents/Cip
 import { CippApiDialog } from '../../../components/CippComponents/CippApiDialog'
 import CippFormComponent from '../../../components/CippComponents/CippFormComponent'
 import { CippDataTable } from '../../../components/CippTable/CippDataTable'
-import { ApiGetCall, ApiPostCall } from '../../../api/ApiCall'
+import { ApiGetCall, ApiGetCallWithPagination, ApiPostCall } from '../../../api/ApiCall'
 import { useIsNarrowForTables } from '../../../hooks/use-breakpoint'
 import { useDialog } from '../../../hooks/use-dialog'
 import { usePermissions } from '../../../hooks/use-permissions'
@@ -49,9 +38,9 @@ import {
   libraryRecyclePathSeed,
   projectRecycleBinTree,
   expandRecycleRestoreRows,
-  RECYCLE_BIN_CAP,
 } from '../../../utils/sharepoint-recycle-bin-tree'
 import { useSharePointBrowserRecents } from '../../../hooks/use-sharepoint-browser-recents'
+import { isMultiTenant } from '../../../utils/tenant-selection'
 
 const optionValue = (value) =>
   value && typeof value === 'object' && 'value' in value ? value.value : value
@@ -114,7 +103,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
     () => [
       {
         label: 'Open in SharePoint',
-        icon: <Launch />,
+        icon: <CippIcons.Launch />,
         noConfirm: true,
         customFunction: (row) => openUrls(row),
         condition: (row) => {
@@ -124,7 +113,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
       },
       {
         label: 'Storage',
-        icon: <StorageIcon />,
+        icon: <CippIcons.Storage />,
         condition: () => canReadSite,
         customComponent: (row, { drawerVisible, setDrawerVisible }) => {
           const site = Array.isArray(row) ? row[0] : row
@@ -142,7 +131,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
       },
       {
         label: 'Permissions',
-        icon: <ManageAccounts />,
+        icon: <CippIcons.ManageAccounts />,
         condition: () => canReadSite,
         customComponent: (row, { drawerVisible, setDrawerVisible }) => {
           const site = Array.isArray(row) ? row[0] : row
@@ -163,7 +152,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
       {
         label: 'Lock',
         type: 'POST',
-        icon: <Lock />,
+        icon: <CippIcons.Lock />,
         url: '/api/ExecSetSiteProperties',
         confirmText:
           'Change lock state for [displayName]? Prefer Read only before No access. Teams-connected sites affect the whole team.',
@@ -195,7 +184,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
       },
       {
         label: 'Delete',
-        icon: <Delete />,
+        icon: <CippIcons.Delete />,
         noConfirm: true,
         customFunction: () => {},
         condition: (row) => {
@@ -212,7 +201,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
     <Button
       component={Link}
       href="/teams-share/sharepoint/add-site"
-      startIcon={<Add />}
+      startIcon={<CippIcons.Add />}
       variant="contained"
       size="small"
     >
@@ -220,7 +209,7 @@ const SharePointBrowserMobile = ({ tenantFilter, canReadSite, canWriteSite }) =>
     </Button>
   ) : null
 
-  if (!tenantFilter || tenantFilter === 'AllTenants') {
+  if (!tenantFilter || isMultiTenant(tenantFilter)) {
     return (
       <Typography sx={{
         color: "text.secondary"
@@ -325,7 +314,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       router.isReady &&
       resolvingSiteUrl &&
       !!tenantFilter &&
-      tenantFilter !== 'AllTenants',
+      !isMultiTenant(tenantFilter),
   })
 
   useEffect(() => {
@@ -342,7 +331,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     url: '/api/ListSiteBrowser',
     data: { tenantFilter },
     queryKey: rootQueryKey,
-    waiting: router.isReady && !!tenantFilter && tenantFilter !== 'AllTenants' && !resolvingSiteUrl,
+    waiting: router.isReady && !!tenantFilter && !isMultiTenant(tenantFilter) && !resolvingSiteUrl,
   })
   const browserApi = ApiGetCall({
     url: '/api/ListSiteBrowser',
@@ -354,12 +343,12 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     waiting:
       router.isReady &&
       !!tenantFilter &&
-      tenantFilter !== 'AllTenants' &&
+      !isMultiTenant(tenantFilter) &&
       !resolvingSiteUrl,
   })
 
   const recycleQueryKey = `SiteBrowserRecycleBin-${openedSite?.webUrl ?? ''}`
-  const recycleApi = ApiGetCall({
+  const recycleApi = ApiGetCallWithPagination({
     url: '/api/ListSiteRecycleBin',
     data: {
       SiteUrl: openedSite?.webUrl,
@@ -370,7 +359,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       inRecycle &&
       router.isReady &&
       !!tenantFilter &&
-      tenantFilter !== 'AllTenants' &&
+      !isMultiTenant(tenantFilter) &&
       !!openedSite?.webUrl,
   })
 
@@ -406,9 +395,13 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     return rawRootResults.filter((row) => row?.type === 'site')
   }, [atRoot, browseItems, rawRootResults])
 
-  const rawRecycleResults = recycleApi.data?.Results
+  const rawRecycleResults = useMemo(() => {
+    const pages = recycleApi.data?.pages ?? []
+    if (!Array.isArray(pages[0]?.Results)) return pages[0]?.Results
+    return pages.flatMap((page) => (Array.isArray(page?.Results) ? page.Results : []))
+  }, [recycleApi.data])
   const recycleProjection = useMemo(() => {
-    if (!inRecycle) return { items: [], capped: false, totalMatching: 0 }
+    if (!inRecycle) return { items: [], totalMatching: 0 }
     return projectRecycleBinTree(Array.isArray(rawRecycleResults) ? rawRecycleResults : [], {
       recyclePath,
       recycleStage,
@@ -613,7 +606,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       return [
         {
           label: 'Restore',
-          icon: <RestoreFromTrash fontSize="small" />,
+          icon: <CippIcons.RestoreFromTrash />,
           showInActionsMenu: true,
           noConfirm: true,
           customFunction: (rows) => requestRestore(rows),
@@ -628,7 +621,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     return [
       {
         label: 'Open in SharePoint',
-        icon: <Launch fontSize="small" />,
+        icon: <CippIcons.Launch />,
         showInActionsMenu: true,
         noConfirm: true,
         customFunction: (rows) => openUrls(rows),
@@ -637,7 +630,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       },
       {
         label: 'Storage',
-        icon: <StorageIcon fontSize="small" />,
+        icon: <CippIcons.Storage fontSize="small" />,
         showInActionsMenu: true,
         noConfirm: true,
         condition: (rows) => {
@@ -654,7 +647,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       },
       {
         label: 'Lock',
-        icon: <Lock fontSize="small" />,
+        icon: <CippIcons.Lock />,
         showInActionsMenu: true,
         noConfirm: true,
         condition: (rows) => {
@@ -675,7 +668,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
         ? [
             {
               label: 'Edit Site',
-              icon: <Edit fontSize="small" />,
+              icon: <CippIcons.Edit />,
               showInActionsMenu: true,
               noConfirm: true,
               customFunction: () => {},
@@ -685,7 +678,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
         : []),
       {
         label: 'Delete',
-        icon: <Delete fontSize="small" />,
+        icon: <CippIcons.Delete />,
         showInActionsMenu: true,
         noConfirm: true,
         customFunction: () => {},
@@ -702,19 +695,19 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       return [
         {
           label: 'Open folder',
-          icon: <FolderOpen fontSize="small" />,
+          icon: <CippIcons.FolderOpen fontSize="small" />,
           condition: (item) => item?.type === 'recycleFolder',
           onClick: handleOpen,
         },
         {
           label: 'Restore…',
-          icon: <RestoreFromTrash fontSize="small" />,
+          icon: <CippIcons.RestoreFromTrash />,
           condition: (item) => canRestoreRecycleBin && item?.type === 'recycleFolder',
           onClick: (item) => requestRestore(item),
         },
         {
           label: 'Restore',
-          icon: <RestoreFromTrash fontSize="small" />,
+          icon: <CippIcons.RestoreFromTrash />,
           condition: (item) => canRestoreRecycleBin && item?.type === 'recycleItem',
           onClick: (item) => requestRestore(item),
         },
@@ -723,19 +716,19 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     return [
       {
         label: 'Open in SharePoint',
-        icon: <Launch fontSize="small" />,
+        icon: <CippIcons.Launch />,
         condition: (item) => Boolean(item?.webUrl),
         href: (item) => item.webUrl,
       },
       {
         label: 'Browse',
-        icon: <FolderOpen fontSize="small" />,
+        icon: <CippIcons.FolderOpen fontSize="small" />,
         condition: (item) => Boolean(item?.canOpen),
         onClick: handleOpen,
       },
       {
         label: 'Storage',
-        icon: <StorageIcon fontSize="small" />,
+        icon: <CippIcons.Storage fontSize="small" />,
         condition: (item) => canReadSite && isSiteRow(item) && Boolean(item?.webUrl),
         onClick: (item) => {
           if (item?.id) setCheckedIds([item.id])
@@ -744,13 +737,13 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       },
       {
         label: 'Lock',
-        icon: <Lock fontSize="small" />,
+        icon: <CippIcons.Lock />,
         condition: (item) => canWriteSite && isSiteRow(item) && Boolean(item?.webUrl),
         onClick: (item) => lockDialog.handleOpen(item),
       },
       {
         label: 'Copy contents to library…',
-        icon: <ContentCopy fontSize="small" />,
+        icon: <CippIcons.ContentCopy />,
         condition: (item) =>
           canWriteSite &&
           item?.type === 'library' &&
@@ -762,7 +755,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       },
       {
         label: 'Delete',
-        icon: <Delete fontSize="small" />,
+        icon: <CippIcons.Delete />,
         condition: (item) => canWriteSite && canDeleteSite(item),
         onClick: () => {},
       },
@@ -811,13 +804,22 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
     ) : null
 
   const infoMessage = inRecycle
-    ? recycleProjection.capped ||
-      (Array.isArray(rawRecycleResults) && rawRecycleResults.length >= RECYCLE_BIN_CAP)
-      ? `Showing up to ${RECYCLE_BIN_CAP} newest deleted items (API cap). ${
-          recycleView === 'list'
-            ? 'List view shows every item under this location.'
-            : 'Folder view groups by path.'
-        }`
+    ? recycleApi.hasNextPage
+      ? (
+          <>
+            Showing the newest {rawRecycleResults?.length?.toLocaleString()} deleted items. The
+            bin holds more.
+            <Button
+              size="small"
+              color="inherit"
+              sx={{ ml: 1 }}
+              onClick={() => recycleApi.fetchNextPage()}
+              disabled={recycleApi.isFetchingNextPage}
+            >
+              {recycleApi.isFetchingNextPage ? 'Loading…' : 'Load more'}
+            </Button>
+          </>
+        )
       : recycleView === 'list'
         ? 'Flat list of deleted items under this location. Switch to Folders to drill by path.'
         : 'Deleted items from this site. Drill into folders by path; restore is the primary action.'
@@ -831,7 +833,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
       : `${restoreItems.length} items`
   })()
 
-  if (!tenantFilter || tenantFilter === 'AllTenants') {
+  if (!tenantFilter || isMultiTenant(tenantFilter)) {
     return (
       <Typography sx={{
         color: "text.secondary"
@@ -963,7 +965,7 @@ const SharePointBrowserDesktop = ({ tenantFilter, canReadSite, canWriteSite }) =
             variant="contained"
             onClick={confirmRestore}
             disabled={restoreApi.isPending}
-            startIcon={<RestoreFromTrash />}
+            startIcon={<CippIcons.RestoreFromTrash />}
           >
             Restore
           </Button>
@@ -1074,6 +1076,6 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>
 
 export default Page

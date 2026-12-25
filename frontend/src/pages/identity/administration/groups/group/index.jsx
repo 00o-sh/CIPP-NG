@@ -1,41 +1,25 @@
 import { Layout as DashboardLayout } from "../../../../../layouts/index";
+import { CippIcons } from "../../../../../utils/icon-registry"
 import { useSettings } from "../../../../../hooks/use-settings";
 import { useRouter } from "next/router";
 import { ApiGetCall, ApiPostCall } from "../../../../../api/ApiCall";
 import CippFormSkeleton from "../../../../../components/CippFormPages/CippFormSkeleton";
-import CalendarIcon from "@heroicons/react/24/outline/CalendarIcon";
-import {
-  Group,
-  Mail,
-  Fingerprint,
-  Launch,
-  Person,
-  AdminPanelSettings,
-  Visibility,
-  Lock,
-  LockOpen,
-  CloudSync,
-  GroupSharp,
-  GroupAdd,
-} from "@mui/icons-material";
 import { HeaderedTabbedLayout } from "../../../../../layouts/HeaderedTabbedLayout";
 import { CippEntitySwitcher } from "../../../../../components/CippComponents/CippEntitySwitcher";
 import tabOptions from "./tabOptions";
 import { CippCopyToClipBoard } from "../../../../../components/CippComponents/CippCopyToClipboard";
 import { Box, Stack } from "@mui/system";
 import { Grid } from "@mui/system";
-import { SvgIcon, Typography, Card, CardHeader, Divider } from "@mui/material";
+import { SvgIcon, Typography, Card, CardHeader, Divider, Alert } from "@mui/material";
 import { CippBannerListCard } from "../../../../../components/CippCards/CippBannerListCard";
 import { CippTimeAgo } from "../../../../../components/CippComponents/CippTimeAgo";
 import { useEffect, useState, useRef } from "react";
-import { EyeIcon, PencilIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { CippDataTable } from "../../../../../components/CippTable/CippDataTable";
 import { PropertyList } from "../../../../../components/property-list";
 import { PropertyListItem } from "../../../../../components/property-list-item";
 import { getCippFormatting } from "../../../../../utils/get-cipp-formatting";
 import { CippHead } from "../../../../../components/CippComponents/CippHead";
 import { Button } from "@mui/material";
-import { Edit } from "@mui/icons-material";
 
 const Page = () => {
   const userSettingsDefaults = useSettings();
@@ -126,21 +110,26 @@ const Page = () => {
   const groupOwners = groupOwnersData?.body?.value || [];
   const groupMemberOf = groupMemberOfData?.body?.value || [];
 
-  // Set the title and subtitle for the layout
-  const title = groupRequest.isSuccess ? groupData?.displayName : "Loading...";
+  // Set the title and subtitle for the layout. Without a groupId nothing is ever fetched,
+  // so falling back to the loading label here would leave it stuck forever.
+  const title = !groupId
+    ? "No Group Selected"
+    : groupRequest.isSuccess
+      ? groupData?.displayName
+      : "Loading...";
 
   const subtitle = groupRequest.isSuccess
     ? [
         {
-          icon: <Mail />,
+          icon: <CippIcons.Mail />,
           text: <CippCopyToClipBoard type="chip" text={groupData?.mail || groupData?.mailNickname || "N/A"} />,
         },
         {
-          icon: <Fingerprint />,
+          icon: <CippIcons.Fingerprint />,
           text: <CippCopyToClipBoard type="chip" text={groupData?.id} />,
         },
         {
-          icon: <CalendarIcon />,
+          icon: <CippIcons.CalendarIcon />,
           text: (
             <>
               Created: <CippTimeAgo data={groupData?.createdDateTime} />
@@ -148,7 +137,7 @@ const Page = () => {
           ),
         },
         {
-          icon: <Launch style={{ color: "#667085" }} />,
+          icon: <CippIcons.Launch />,
           text: (
             <Button
               color="muted"
@@ -176,7 +165,7 @@ const Page = () => {
       calculatedGroupType = "m365";
     } else if (!group.mailEnabled && group.securityEnabled) {
       groupType = "Security";
-      calculatedGroupType = "security";
+      calculatedGroupType = "generic"; // what ListGroups calls it; "security" means mail-enabled to the template backend
     } else if (group.mailEnabled && group.securityEnabled) {
       groupType = "Mail-Enabled Security";
       calculatedGroupType = "mailenabledsecurity";
@@ -201,6 +190,8 @@ const Page = () => {
         calculatedGroupType: calculatedGroupType,
       }
     : null;
+
+  const isDynamicGroup = groupData?.groupTypes?.includes("DynamicMembership") ?? false;
 
   // Calculate group type for display
   const getGroupType = () => {
@@ -235,7 +226,7 @@ const Page = () => {
         label: "Edit Group",
         link: "/identity/administration/groups/edit?groupId=[id]&groupType=[groupType]",
         multiPost: false,
-        icon: <Edit />,
+        icon: <CippIcons.Edit />,
         color: "success",
         showInActionsMenu: true,
       },
@@ -243,7 +234,7 @@ const Page = () => {
         label: "Set Global Address List Visibility",
         type: "POST",
         url: "/api/ExecGroupsHideFromGAL",
-        icon: <Visibility />,
+        icon: <CippIcons.VisibilityOff />,
         data: {
           ID: "mail",
           GroupType: "groupType",
@@ -265,10 +256,46 @@ const Page = () => {
         multiPost: false,
       },
       {
+        label: "Set Group Visibility",
+        type: "POST",
+        url: "/api/EditGroup",
+        icon: <CippIcons.Public />,
+        data: {
+          groupId: "id",
+          groupType: "groupType",
+          groupName: "displayName",
+        },
+        // Pre-select when visibility is Public or Private (not HiddenMembership)
+        defaultvalues: (row) => {
+          const states = [
+            ...new Set((Array.isArray(row) ? row : [row]).map((r) => r?.visibility)),
+          ];
+          return states.length === 1 && (states[0] === "Public" || states[0] === "Private")
+            ? { visibility: states[0] }
+            : {};
+        },
+        fields: [
+          {
+            type: "radio",
+            name: "visibility",
+            label: "Group Visibility",
+            options: [
+              { label: "Public", value: "Public" },
+              { label: "Private", value: "Private" },
+            ],
+            validators: { required: "Please select a visibility option" },
+          },
+        ],
+        confirmText:
+          "Are you sure you want to set the visibility for [displayName]? This only applies to Microsoft 365 groups.",
+        condition: (row) => row?.groupType === "Microsoft 365",
+        multiPost: false,
+      },
+      {
         label: "Only allow messages from people inside the organisation",
         type: "POST",
         url: "/api/ExecGroupsDeliveryManagement",
-        icon: <Lock />,
+        icon: <CippIcons.Lock />,
         data: {
           ID: "mail",
           GroupType: "groupType",
@@ -281,7 +308,7 @@ const Page = () => {
       {
         label: "Allow messages from people inside and outside the organisation",
         type: "POST",
-        icon: <LockOpen />,
+        icon: <CippIcons.LockOpen />,
         url: "/api/ExecGroupsDeliveryManagement",
         data: {
           ID: "mail",
@@ -296,7 +323,7 @@ const Page = () => {
         label: "Set Source of Authority",
         type: "POST",
         url: "/api/ExecSetCloudManaged",
-        icon: <CloudSync />,
+        icon: <CippIcons.CloudSync />,
         data: {
           ID: "id",
           displayName: "displayName",
@@ -349,13 +376,12 @@ const Page = () => {
         label: "Create template based on group",
         type: "POST",
         url: "/api/AddGroupTemplate",
-        icon: <GroupSharp />,
+        icon: <CippIcons.GroupSharp />,
         data: {
           displayName: "displayName",
           description: "description",
           groupType: "calculatedGroupType",
           membershipRules: "membershipRule",
-          allowExternal: "allowExternal",
           username: "mailNickname",
         },
         confirmText: "Are you sure you want to create a template based on this group?",
@@ -365,7 +391,7 @@ const Page = () => {
         label: "Create Team from Group",
         type: "POST",
         url: "/api/AddGroupTeam",
-        icon: <GroupAdd />,
+        icon: <CippIcons.GroupAdd />,
         data: {
           GroupId: "id",
         },
@@ -496,16 +522,57 @@ const Page = () => {
         condition: (row) => row?.calculatedGroupType === "m365",
       },
       {
+        label: "Pause dynamic membership",
+        type: "POST",
+        url: "/api/ExecGroupMembershipProcessing",
+        icon: <CippIcons.Pause />,
+        data: {
+          ID: "id",
+          displayName: "displayName",
+          membershipRuleProcessingState: "!Paused",
+        },
+        confirmText:
+          "Pause the membership rule of [displayName]? Members stay as they are until the rule is turned back on.",
+        relatedQueryKeys: [
+          `Group-${groupId}`,
+          `groups-${router.query.tenantFilter ?? userSettingsDefaults.currentTenant}`,
+        ],
+        condition: (row) =>
+          row?.groupTypes?.includes("DynamicMembership") &&
+          row?.membershipRuleProcessingState !== "Paused",
+        multiPost: false,
+      },
+      {
+        label: "Resume dynamic membership",
+        type: "POST",
+        url: "/api/ExecGroupMembershipProcessing",
+        icon: <CippIcons.PlayArrow />,
+        data: {
+          ID: "id",
+          displayName: "displayName",
+          membershipRuleProcessingState: "!On",
+        },
+        confirmText: "Turn the membership rule of [displayName] back on? Members are re-evaluated.",
+        relatedQueryKeys: [
+          `Group-${groupId}`,
+          `groups-${router.query.tenantFilter ?? userSettingsDefaults.currentTenant}`,
+        ],
+        condition: (row) =>
+          row?.groupTypes?.includes("DynamicMembership") &&
+          row?.membershipRuleProcessingState === "Paused",
+        multiPost: false,
+      },
+      {
         label: "Delete Group",
         type: "POST",
         url: "/api/ExecGroupsDelete",
-        icon: <TrashIcon />,
+        icon: <CippIcons.Delete />,
         data: {
           ID: "id",
           GroupType: "groupType",
           DisplayName: "displayName",
         },
-        confirmText: "Are you sure you want to delete this group.",
+        confirmText: "Are you sure you want to delete [displayName]?",
         multiPost: false,
       },
     ];
@@ -520,7 +587,7 @@ const Page = () => {
           {
             id: 1,
             cardLabelBox: {
-              cardLabelBoxHeader: <Person />,
+              cardLabelBoxHeader: <CippIcons.Person />,
             },
             text: "Members",
             subtext: "List of members in this group",
@@ -531,7 +598,7 @@ const Page = () => {
               hideTitle: true,
               actions: [
                 {
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   label: "View User",
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
                   pinned: true,
@@ -575,7 +642,7 @@ const Page = () => {
           {
             id: 1,
             cardLabelBox: {
-              cardLabelBoxHeader: <AdminPanelSettings />,
+              cardLabelBoxHeader: <CippIcons.AdminPanelSettings />,
             },
             text: "Owners",
             subtext: "List of owners of this group",
@@ -586,7 +653,7 @@ const Page = () => {
               hideTitle: true,
               actions: [
                 {
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   label: "View User",
                   link: `/identity/administration/users/user?userId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
                   pinned: true,
@@ -630,7 +697,7 @@ const Page = () => {
           {
             id: 1,
             cardLabelBox: {
-              cardLabelBoxHeader: <Group />,
+              cardLabelBoxHeader: <CippIcons.Group />,
             },
             text: "Group Memberships",
             subtext: "List of groups this group is a member of",
@@ -643,21 +710,23 @@ const Page = () => {
               hideTitle: true,
               actions: [
                 {
-                  icon: <EyeIcon />,
+                  icon: <CippIcons.EyeIcon />,
                   label: "View Group",
                   link: `/identity/administration/groups/group?groupId=[id]&tenantFilter=${userSettingsDefaults.currentTenant}`,
                   pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.group",
                 },
                 {
-                  icon: <PencilIcon />,
+                  icon: <CippIcons.Edit />,
                   label: "Edit Group",
-                  link: "/identity/administration/groups/edit?groupId=[id]&groupType=[calculatedGroupType]",
+                  link: "/identity/administration/groups/edit?groupId=[id]&groupType=[groupType]",
                   pinned: true,
                   condition: (row) => row["@odata.type"] === "#microsoft.graph.group",
                 },
               ],
-              data: groupMemberOf?.filter((item) => item?.["@odata.type"] === "#microsoft.graph.group"),
+              data: groupMemberOf
+                ?.filter((item) => item?.["@odata.type"] === "#microsoft.graph.group")
+                .map((item) => ({ ...item, ...calculateGroupType(item) })),
               refreshFunction: refreshFunction,
               simpleColumns: ["displayName", "groupTypes", "securityEnabled", "mailEnabled"],
             },
@@ -689,7 +758,9 @@ const Page = () => {
 
   return (
     <HeaderedTabbedLayout
-      tabOptions={tabOptions}
+      tabOptions={tabOptions.filter(
+        (tab) => !tab.teamOnly || groupData?.resourceProvisioningOptions?.includes("Team")
+      )}
       title={title}
       titleControl={
         <CippEntitySwitcher
@@ -715,9 +786,15 @@ const Page = () => {
       actions={groupActions}
       actionsData={data}
       subtitle={subtitle}
-      isFetching={groupRequest.isLoading}
+      isFetching={!!groupId && groupRequest.isLoading}
     >
-      {groupRequest.isLoading && <CippFormSkeleton layout={[2, 1, 2, 2]} />}
+      {!groupId && (
+        <Alert severity="info" sx={{ m: 2 }}>
+          No group selected. Open this page from the Groups list, or pick one from the switcher
+          above.
+        </Alert>
+      )}
+      {groupId && groupRequest.isLoading && <CippFormSkeleton layout={[2, 1, 2, 2]} />}
       {groupRequest.isSuccess && (
         <Box
           sx={{
@@ -739,7 +816,7 @@ const Page = () => {
                         alignItems: "center"
                       }}>
                         <SvgIcon sx={{ fontSize: 64 }}>
-                          <Group />
+                          <CippIcons.Group />
                         </SvgIcon>
                         <Typography variant="h6">{data?.displayName || "N/A"}</Typography>
                         <Typography variant="body2" sx={{
@@ -803,6 +880,34 @@ const Page = () => {
                           </Typography>
                           <Typography variant="inherit">{getGroupType()}</Typography>
                         </Grid>
+                        <Grid size={{ xs: 12 }}>
+                          <Typography variant="inherit" gutterBottom sx={{
+                            color: "text.primary"
+                          }}>
+                            Membership Type:
+                          </Typography>
+                          <Typography variant="inherit">
+                            {isDynamicGroup ? "Dynamic" : "Assigned"}
+                            {isDynamicGroup && data?.membershipRuleProcessingState === "Paused"
+                              ? " (rule processing paused)"
+                              : ""}
+                          </Typography>
+                        </Grid>
+                        {isDynamicGroup && (
+                          <Grid size={{ xs: 12 }}>
+                            <Typography variant="inherit" gutterBottom sx={{
+                              color: "text.primary"
+                            }}>
+                              Membership Rule:
+                            </Typography>
+                            <Typography
+                              variant="inherit"
+                              sx={{ fontFamily: "monospace", wordBreak: "break-word", whiteSpace: "pre-wrap" }}
+                            >
+                              {data?.membershipRule || "N/A"}
+                            </Typography>
+                          </Grid>
+                        )}
                         <Grid size={{ xs: 12 }}>
                           <Typography variant="inherit" gutterBottom sx={{
                             color: "text.primary"
@@ -885,6 +990,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default Page;

@@ -58,7 +58,7 @@ CIPP can send many types of notifications, in this screen we can do some of the 
 
 ## User Administration
 
-Let's see how CIPP works in action. We'll navigate to the Identity Management > Administration > [users](../../user-documentation/identity/administration/users/ "mention") section to start managing users.
+Let's see how CIPP works in action. We'll navigate to the Identity > Users > [users](../../user-documentation/identity/administration/users/ "mention") section to start managing users.
 
 ## Bulk Actions
 
@@ -78,7 +78,7 @@ Navigate to the [tools](../../user-documentation/tools/ "mention") section.
 
 ### Graph Explorer
 
-Select Tools > Tenant Tools > [graph-explorer.md](../../user-documentation/tools/tenant-tools/graph-explorer.md "mention").
+Select Tools > General > [graph-explorer.md](../../user-documentation/tools/tenant-tools/graph-explorer.md "mention").
 
 CIPP has the option to report on anything inside of the Graph API. even when there is not a direct page created for it. You can use the Graph Explorer option to craft your own report. Let's try using the All User with Email Addresses report.
 
@@ -86,11 +86,15 @@ Execute the query by clicking "Apply Filter".
 
 The report allows you to check this data as raw as it comes back from the API. you can also create an export using the PDF or CSV buttons.
 
-## Standards
+## Baselines
 
-Let's go check out the standards next by navigating to Tenant Administration > [standards](../../user-documentation/tenant/standards/ "mention").
+Let's go check out baselines next by navigating to Tenant > Baselines and alerts > [baselines](../../user-documentation/tenant/baselines/ "mention").
 
-Standards allow you to create a baseline for a tenant. This means you can easily deploy your wanted settings to any tenant. With how important Standards are to the function and power of CIPP, we'll take a deeper dive in [standards-setup.md](standards-setup.md "mention"), or you can review the full [standards](../../user-documentation/tenant/standards/ "mention") documentation.
+A baseline is the configuration you want your tenants to have. CIPP checks your tenants against it, shows what deviates, and corrects the settings you allow it to. With how important baselines are to the function and power of CIPP, we'll take a deeper dive in [baselines-setup.md](baselines-setup.md "mention"), or you can review the full [baselines](../../user-documentation/tenant/baselines/ "mention") documentation.
+
+{% hint style="info" %}
+Already using classic Standards? See [migrating-from-standards.md](../../user-documentation/tenant/baselines/migrating-from-standards.md "mention") to move your templates across.
+{% endhint %}
 
 ## Report Builder
 
@@ -100,16 +104,16 @@ The Report Builder gives you the ability to zoom in on your tenants and their cu
 
 ## Alerts
 
-Talking about best practices. You want to be notified when something goes wrong, so let's look at some of the alert options available in Tenant Administration > Administration > [alert-configuration](../../user-documentation/tenant/administration/alert-configuration/ "mention").
+Talking about best practices. You want to be notified when something goes wrong, so let's look at some of the alert options available in Tenant > Baselines and alerts > [alert-configuration](../../user-documentation/tenant/administration/alert-configuration/ "mention").
 
 The documentation linked above has lots of information on the two types of alerts you can configure in CIPP:
 
 * Audit Log Alert: Microsoft Audit Log received alert
 * Scripted CIPP Alert: Data processed by CIPP on a schedule
 
-## Tenant Administration
+## Tenant
 
-Let's try managing our tenants next. Click on Tenant Administration > Administration > [tenants](../../user-documentation/tenant/administration/tenants/ "mention").
+Let's try managing our tenants next. Click on Tenant > Manage > [tenants](../../user-documentation/tenant/administration/tenants/ "mention").
 
 ### Tenant Overview
 

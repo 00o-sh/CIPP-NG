@@ -1,6 +1,6 @@
 import { Layout as DashboardLayout } from "../../../../layouts/index";
+import { CippIcons } from "../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../components/CippComponents/CippTablePage.jsx";
-import { Assignment, Done } from "@mui/icons-material";
 
 const Page = () => {
   const pageTitle = "Alerts List";
@@ -10,26 +10,22 @@ const Page = () => {
     {
       label: "Set status to in progress",
       type: "POST",
-      icon: <Assignment />,
+      icon: <CippIcons.Assignment />,
       url: "/api/ExecSetSecurityAlert",
       data: {
         GUID: "Id",
         Status: "!inProgress",
-        Vendor: "RawResult.vendorInformation.vendor",
-        Provider: "RawResult.vendorInformation.provider",
       },
       confirmText: "Are you sure you want to set the status to in progress?",
     },
     {
       label: "Set status to resolved",
       type: "POST",
-      icon: <Done />,
+      icon: <CippIcons.Done />,
       url: "/api/ExecSetSecurityAlert",
       data: {
         GUID: "Id",
         Status: "!resolved",
-        Vendor: "RawResult.vendorInformation.vendor",
-        Provider: "RawResult.vendorInformation.provider",
       },
       confirmText: "Are you sure you want to set the status to resolved?",
     },
@@ -71,6 +67,6 @@ const Page = () => {
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>;
 
 export default Page;
