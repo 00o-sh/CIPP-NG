@@ -91,7 +91,9 @@ function Invoke-HuduExtensionSync {
             MailboxUsage                   = 'userPrincipalName', 'storageUsedInBytes', 'prohibitSendQuotaInBytes', 'prohibitSendReceiveQuotaInBytes', 'itemCount', 'totalItemSize'
         }
         $company_id = $TenantMap.IntegrationId
-        $HuduCompany = Get-HuduCompanies -Id $company_id
+        $HuduCompany = try { Get-HuduCompanies -Id $company_id -ErrorAction Stop } catch { throw "Unable to read Hudu company '$($TenantMap.IntegrationName)' (ID $company_id), sync skipped: $("$_" -replace '\s+', ' ')" }
+        # A missing company (404) comes back empty without an error
+        if (-not $HuduCompany) { throw "Hudu company '$($TenantMap.IntegrationName)' (ID $company_id) was not found, sync skipped. Check this tenant's company mapping in the Hudu integration." }
         if ($HuduCompany.archived -eq $true) {
             Write-Information "Company $($HuduCompany.name) is archived. Skipping sync."
             $ReturnObject = [PSCustomObject]@{
@@ -859,14 +861,13 @@ function Invoke-HuduExtensionSync {
 
                             if (!$ExistingAsset -or $ExistingHash -ne $NewHash) {
                                 $CompanyResult.Logs.Add("Updating $($HuduUser.name) in Hudu")
-                                $null = Set-HuduAsset -asset_id $HuduUser.id -Name $HuduUser.name -company_id $company_id -asset_layout_id $PeopleLayout.id -Fields (& $UserAssetFields) -ExistingAsset $HuduUser
-                                $AssetCache = [PSCustomObject]@{
-                                    PartitionKey = 'HuduUser'
-                                    RowKey       = [string]$HuduUser.id
-                                    CompanyId    = [string]$company_id
-                                    Hash         = [string]$NewHash
+                                # A failed update caches no hash, so the next sync retries it
+                                try {
+                                    if (-not (Set-HuduAsset -asset_id $HuduUser.id -Name $HuduUser.name -company_id $company_id -asset_layout_id $PeopleLayout.id -Fields (& $UserAssetFields) -ExistingAsset $HuduUser -ErrorAction Stop).asset) { throw 'Hudu did not return the updated asset' }
+                                    $PendingAssetCache["HuduUser|$($HuduUser.id)"] = @{ PartitionKey = 'HuduUser'; RowKey = [string]$HuduUser.id; CompanyId = [string]$company_id; Hash = [string]$NewHash }
+                                } catch {
+                                    $CompanyResult.Errors.add("User $($User.userPrincipalName): Unable to update user in Hudu: $_")
                                 }
-                                $PendingAssetCache["$($AssetCache.PartitionKey)|$($AssetCache.RowKey)"] = $AssetCache
                             }
 
                         } elseif ($HuduUserCount -eq 0) {
@@ -908,8 +909,8 @@ function Invoke-HuduExtensionSync {
                         Devices           = @($DevicesByUpn.Find($user.userPrincipalName) | ForEach-Object { [PSCustomObject]@{ name = $_.deviceName; os = $_.operatingSystem } })
                     }
                 } catch {
-                    $CompanyResult.Errors.add("User $($User.userPrincipalName): A fatal error occured while processing user $_")
-                    Write-Warning "User $($User.userPrincipalName): A fatal error occured while processing user $_"
+                    $CompanyResult.Errors.add("User $($User.userPrincipalName): A fatal error occurred while processing user $_")
+                    Write-Warning "User $($User.userPrincipalName): A fatal error occurred while processing user $_"
                     Write-Information $_.InvocationInfo.PositionMessage
                 }
             }
@@ -1189,16 +1190,15 @@ function Invoke-HuduExtensionSync {
 
                                 if (!$ExistingAsset -or $ExistingAsset.Hash -ne $NewHash -or $CredentialFieldsChanged) {
                                     $CompanyResult.Logs.Add("Updating $($HuduDevice.name) in Hudu")
-                                    $null = Set-HuduAsset -asset_id $HuduDevice.id -Name $HuduDevice.name -company_id $company_id -asset_layout_id $HuduDevice.asset_layout_id -Fields $DeviceAssetFields -PrimarySerial $Device.serialNumber -ExistingAsset $HuduDevice
-                                    $AssetCache = [PSCustomObject]@{
-                                        PartitionKey = 'HuduDevice'
-                                        RowKey       = [string]$HuduDevice.id
-                                        CompanyId    = [string]$company_id
-                                        Hash         = [string]$NewHash
-                                    }
-                                    # No cache row after a credential failure, so the next run retries the credentials.
-                                    if (-not $CredentialRetrievalFailed) {
-                                        $PendingAssetCache["$($AssetCache.PartitionKey)|$($AssetCache.RowKey)"] = $AssetCache
+                                    # A failed update caches no hash, so the next sync retries it
+                                    try {
+                                        if (-not (Set-HuduAsset -asset_id $HuduDevice.id -Name $HuduDevice.name -company_id $company_id -asset_layout_id $HuduDevice.asset_layout_id -Fields $DeviceAssetFields -PrimarySerial $Device.serialNumber -ExistingAsset $HuduDevice -ErrorAction Stop).asset) { throw 'Hudu did not return the updated asset' }
+                                        # No cache row after a credential failure, so the next run retries the credentials.
+                                        if (-not $CredentialRetrievalFailed) {
+                                            $PendingAssetCache["HuduDevice|$($HuduDevice.id)"] = @{ PartitionKey = 'HuduDevice'; RowKey = [string]$HuduDevice.id; CompanyId = [string]$company_id; Hash = [string]$NewHash }
+                                        }
+                                    } catch {
+                                        $CompanyResult.Errors.add("Device $($Device.deviceName): Unable to update device in Hudu: $_")
                                     }
                                 }
 
@@ -1264,7 +1264,7 @@ function Invoke-HuduExtensionSync {
                         }
                     }
                 } catch {
-                    $CompanyResult.Errors.add("Device $($device.deviceName): A Fatal Error occured while processing the device $_")
+                    $CompanyResult.Errors.add("Device $($device.deviceName): A Fatal Error occurred while processing the device $_")
                 }
             }
             & $FlushAssetCache
@@ -1510,35 +1510,38 @@ function Invoke-HuduExtensionSync {
             }
         }
 
-        try {
-            if ($importDomains) {
-                $CompanyResult.Logs.Add('Starting Domain Processing')
-                $domainstoimport = $ExtensionCache.Domains
-                foreach ($imp in $domainstoimport) {
-                    $impdomain = $imp.id
-                    $huduimpdomain = Get-HuduWebsites -Name "https://$impdomain"
+        if ($importDomains) {
+            $CompanyResult.Logs.Add('Starting Domain Processing')
+            $domainstoimport = $ExtensionCache.Domains
+            foreach ($imp in $domainstoimport) {
+                $impdomain = $imp.id
+                if ($Configuration.ExcludeOnMicrosoftDomains -and $impdomain -match '\.onmicrosoft\.[a-z]+$') { continue }
+                # A failed lookup returns nothing, the same as a missing website; Stop makes it throw instead of creating a duplicate
+                try {
+                    $huduimpdomain = Get-HuduWebsites -Name "https://$impdomain" -ErrorAction Stop
                     if ($($huduimpdomain.id.count) -eq 0) {
-                        if ($monitorDomains) {
-                            $null = New-HuduWebsite -Name "https://$impdomain" -Notes $HuduNotes -Paused 'false' -CompanyId $company_id -DisableDNS 'false' -DisableSSL 'false' -DisableWhois 'false'
+                        $CreatedWebsite = if ($monitorDomains) {
+                            New-HuduWebsite -Name "https://$impdomain" -Paused 'false' -CompanyId $company_id -DisableDNS 'false' -DisableSSL 'false' -DisableWhois 'false' -ErrorAction Stop
                         } else {
-                            $null = New-HuduWebsite -Name "https://$impdomain" -Notes $HuduNotes -Paused 'true' -CompanyId $company_id -DisableDNS 'true' -DisableSSL 'true' -DisableWhois 'true'
+                            New-HuduWebsite -Name "https://$impdomain" -Paused 'true' -CompanyId $company_id -DisableDNS 'true' -DisableSSL 'true' -DisableWhois 'true' -ErrorAction Stop
                         }
-
+                        # A 404 returns nothing without an error
+                        if (!$CreatedWebsite) { throw 'Hudu did not return the new website' }
                     }
+                } catch {
+                    $DomainError = "Company: Failed to import domain $($impdomain): $_" -replace '\s+', ' '
+                    $CompanyResult.Errors.add($DomainError)
+                    Write-LogMessage -tenant $Tenant.defaultDomainName -tenantid $Tenant.customerId -API 'Hudu Sync' -message $DomainError -sev 'Error'
                 }
-
             }
-        } catch {
-            $CompanyResult.Errors.add("Company: Failed to import domain: $_")
-            Write-LogMessage -tenant $Tenant.defaultDomainName -tenantid $Tenant.customerId -API 'Hudu Sync' -message "Company: Failed to import domain: $_" -sev 'Error'
         }
         Write-LogMessage -tenant $Tenant.defaultDomainName -tenantid $Tenant.customerId -API 'Hudu Sync' -message 'Company: Completed Sync' -sev 'Info'
         $CompanyResult.Logs.Add('Hudu Sync Completed')
     } catch {
-        Write-Warning "Company: A fatal error occured: $_"
+        Write-Warning "Company: A fatal error occurred: $_"
         Write-Information $_.InvocationInfo.PositionMessage
-        Write-LogMessage -tenant $Tenant.defaultDomainName -tenantid $Tenant.customerId -API 'Hudu Sync' -message "Company: A fatal error occured: $_" -sev 'Error'
-        $CompanyResult.Errors.add("Company: A fatal error occured: $_")
+        Write-LogMessage -tenant $Tenant.defaultDomainName -tenantid $Tenant.customerId -API 'Hudu Sync' -message "Company: A fatal error occurred: $_" -sev 'Error'
+        $CompanyResult.Errors.add("Company: A fatal error occurred: $_")
     }
     return $CompanyResult
 }

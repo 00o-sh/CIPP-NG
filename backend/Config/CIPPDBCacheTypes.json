@@ -216,6 +216,11 @@
     "description": "Last sign-in of every app secret and certificate that signed in (Entra ID P1)"
   },
   {
+    "type": "AgentBlueprints",
+    "friendlyName": "Agent Blueprints",
+    "description": "Entra agent identity blueprints with their sponsors, owners, credentials, permissions and agents"
+  },
+  {
     "type": "AppFederatedCredentials",
     "friendlyName": "App Federated Credentials",
     "description": "Federated identity credentials on app registrations: the issuer and subject whose tokens sign in as the app"
@@ -574,6 +579,17 @@
     "description": "Microsoft Defender antivirus state reported by each Intune managed device"
   },
   {
+    "type": "DefenderThreats",
+    "friendlyName": "Defender Threats",
+    "description": "Threats Defender Antivirus reported on Intune computers, kept for 60 days"
+  },
+  {
+    "type": "DefenderThreatSummary",
+    "collectedBy": "DefenderThreats",
+    "friendlyName": "Defender Threat Summary",
+    "description": "Threats by kind and severity, last 30 days against the 30 before"
+  },
+  {
     "type": "IntuneAppProtectionPolicies",
     "friendlyName": "Intune App Protection Policies",
     "description": "Intune app protection policies for iOS and Android"
@@ -619,6 +635,11 @@
     "description": "All Defender CVEs for Devices"
   },
   {
+    "type": "DefenderWebFiltering",
+    "friendlyName": "Defender Web Content Filtering",
+    "description": "Microsoft Defender web content filtering policies and the categories each one blocks or audits"
+  },
+  {
     "type": "DefenderMachines",
     "friendlyName": "Defender Devices",
     "description": "Devices in Microsoft Defender for Endpoint with their health and antivirus status"
@@ -627,6 +648,11 @@
     "type": "DefenderIndicators",
     "friendlyName": "Defender Indicators",
     "description": "Custom file, certificate, IP, URL and domain indicators in Microsoft Defender for Endpoint"
+  },
+  {
+    "type": "DefenderDetectionRules",
+    "friendlyName": "Custom Detection Rules",
+    "description": "Microsoft Defender XDR custom detection rules with their query, severity, frequency and status"
   },
   {
     "type": "AdminReportSettings",

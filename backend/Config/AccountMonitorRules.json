@@ -1,0 +1,91 @@
+{
+  "operations": {
+    "literals": [
+      "UserLoggedIn", "UserLoginFailed",
+      "New-InboxRule", "Set-InboxRule", "Set-Mailbox", "Add-MailboxPermission", "Add-RecipientPermission", "Add-MailboxFolderPermission",
+      "Consent to application", "Add delegated permission grant", "Add service principal credentials", "Add member to role", "Admin registered security info"
+    ],
+    "like": ["Update application*Certificates and secrets management*", "User registered*security info"]
+  },
+  "baseline": {
+    "historyDays": 30,
+    "learningDays": 14,
+    "retainDays": 90,
+    "minSignIns": 10
+  },
+  "recentSignIns": {
+    "keepHours": 48,
+    "maxPerUser": 100
+  },
+  "sessionReuse": {
+    "minDifference": "asn"
+  },
+  "spray": {
+    "windowMinutes": 60,
+    "minUsers": 5,
+    "maxAddresses": 500
+  },
+  "clients": {
+    "learningDays": 7,
+    "maxClients": 300
+  },
+  "impossibleTravel": {
+    "minKilometers": 500,
+    "maxKilometersPerHour": 900
+  },
+  "badAddressLists": ["spamhaus", "tor-exit-nodes", "vpn", "protonvpn"],
+  "consent": {
+    "ignoreScopes": ["offline_access", "openid", "profile", "email", "User.Read"]
+  },
+  "window": {
+    "hours": 24
+  },
+  "levels": {
+    "Low": 3,
+    "Medium": 6,
+    "High": 9,
+    "Critical": 13
+  },
+  "strongRules": ["SprayThenSuccess", "SuspiciousInboxRule", "ExternalForwarding", "RiskyConsent", "RogueAppConsent", "AdminRoleAdded", "RiskyTransportRule"],
+  "signInRules": ["SessionReuse", "RiskyAddress", "SprayThenSuccess", "NewCountryAndNetwork", "DeviceCodeNewNetwork", "ImpossibleTravel", "NewClient"],
+  "weights": {
+    "SessionReuse": 5,
+    "RiskyAddress": 3,
+    "SprayThenSuccess": 5,
+    "NewCountryAndNetwork": 3,
+    "DeviceCodeNewNetwork": 4,
+    "ImpossibleTravel": 3,
+    "NewClient": 4,
+    "MfaAfterFlaggedSignIn": 4,
+    "MailboxChangeAfterFlaggedSignIn": 4,
+    "SuspiciousInboxRule": 4,
+    "ExternalForwarding": 4,
+    "RiskyConsent": 4,
+    "RogueAppConsent": 6,
+    "AppCredentialAdded": 3,
+    "AdminRoleAdded": 3,
+    "RiskyTransportRule": 4,
+    "MfaRegistered": 0,
+    "MailboxChange": 0
+  },
+  "labels": {
+    "SessionReuse": "Session moved to another country, or to a proxy or hosting network",
+    "RiskyAddress": "Sign-in from a proxy, hosting provider or blocked address",
+    "SprayThenSuccess": "Sign-in after a password spray from the same address",
+    "NewCountryAndNetwork": "Sign-in from a new country and network",
+    "DeviceCodeNewNetwork": "Device code sign-in from a new network",
+    "ImpossibleTravel": "Impossible travel",
+    "NewClient": "Sign-in from an app or browser nobody in the tenant has used",
+    "MfaAfterFlaggedSignIn": "Sign-in method added after a flagged sign-in",
+    "MailboxChangeAfterFlaggedSignIn": "Mailbox rule, forwarding or access changed after a flagged sign-in",
+    "SuspiciousInboxRule": "Suspicious inbox rule",
+    "ExternalForwarding": "Mail forwarded to an outside address",
+    "RiskyConsent": "Consent to an app with risky permissions",
+    "RogueAppConsent": "Consent to a known rogue app",
+    "AppCredentialAdded": "Secret or certificate added to an app",
+    "AdminRoleAdded": "User added to an admin role",
+    "RiskyTransportRule": "Risky mail flow rule",
+    "MfaRegistered": "Sign-in method added",
+    "MailboxChange": "Mailbox rule, forwarding or access changed"
+  }
+}

@@ -25,6 +25,7 @@ User, device and licence information is written to a rich text field named **Mic
 | Exclude device serials (comma separated)                                        | Additional serial numbers to skip when matching and creating devices. A set of common placeholder serials is always excluded regardless of this setting.                                          |
 | Import domains from M365                                                        | Creates a Hudu website record for each domain in the tenant that does not already exist.                                                                                                          |
 | Monitor domains in Hudu                                                         | Enables DNS, SSL and WHOIS monitoring on the website records created by the previous setting. Without it, records are created paused with monitoring disabled.                                    |
+| Exclude .onmicrosoft.com domains from the domain import                         | Skips the tenant's `.onmicrosoft.com` domains when importing domains, including `.mail.onmicrosoft.com` and the `.onmicrosoft.us` and `.onmicrosoft.de` equivalents. Website records that already exist are not removed; delete those in Hudu. Off by default. |
 | Hide Empty Roles in Magic Dash                                                  | Omits directory roles with no active or eligible members from the Magic Dash roles list, which keeps it considerably shorter.                                                                                       |
 | Warn in Magic Dash when a license is fully assigned                             | Adds licences with every seat assigned to the Magic Dash **Needs attention** strip. Off by default. |
 | Warn in Magic Dash when a license is nearly full (90% or more)                  | Adds licences that are at least 90% but not fully assigned to the Magic Dash **Needs attention** strip. Off by default. |
@@ -144,13 +145,13 @@ Each row also offers these actions:
 The exclude and include actions change the table only, so select **Submit** to save the change. The **Sync Windows LAPS passwords** and **Sync BitLocker recovery keys** settings must still be on for password data to be synchronised at all. On the next synchronisation of an excluded tenant, CIPP clears any LAPS and BitLocker values previously written to that tenant's device assets in Hudu.
 
 {% hint style="info" %}
-Automapping first follows the HaloPSA integration: when a tenant is mapped to a Halo client in CIPP and a Hudu company is synced from that same Halo client, the tenant is mapped to that company. A tenant with no Halo match falls back to a Hudu company whose name exactly matches the tenant's display name. Archived companies are ignored, existing mappings are never overwritten, and these mappings are saved immediately and included in the next daily synchronisation.
+Automapping first follows the HaloPSA integration: when a tenant is mapped to a Halo client in CIPP and a Hudu company is synced from that same Halo client, the tenant is mapped to that company. A tenant with no Halo match is mapped to the company that owns the Hudu websites for the tenant's verified domains, for example a website named `https://contoso.com`. A tenant with no website match falls back to a Hudu company whose name exactly matches the tenant's display name. A tenant whose domains are on websites of more than one company is skipped. Archived companies are ignored, existing mappings are never overwritten, and these mappings are saved immediately and included in the next daily synchronisation.
 
 **Automap Companies** also suggests looser name matches that ignore case, punctuation and trailing legal suffixes such as Ltd, Limited, LLC, Inc, GmbH or BV. Those appear in the table but are only saved when you select **Submit**, so review them first. Where more than one company matches, the tenant is skipped and left for you to map manually.
 {% endhint %}
 
 {% hint style="info" %}
-While the integration is enabled, CIPP also runs the HaloPSA and exact name matching automatically every two hours, so newly added tenants are mapped and synchronised without visiting this page. It runs straight after the HaloPSA automapping, so a tenant newly mapped to a Halo client can be carried through to its Hudu company in the same run. Each mapping it creates is written to the Logbook. The looser name suggestions are only made by **Automap Companies**.
+While the integration is enabled, CIPP also runs the HaloPSA, website domain and exact name matching automatically every two hours, so newly added tenants are mapped and synchronised without visiting this page. It runs straight after the HaloPSA automapping, so a tenant newly mapped to a Halo client can be carried through to its Hudu company in the same run. Each mapping it creates is written to the Logbook. The looser name suggestions are only made by **Automap Companies**.
 {% endhint %}
 
 {% hint style="warning" %}
@@ -210,7 +211,7 @@ The **Microsoft 365** field opens with a header showing the licence name, its st
 
 When a licence leaves the tenant its asset is kept, with its seats set to zero and its status shown as **Not reported**.
 
-Each tenant's synchronisation first checks that CIPP can reach Hudu with the saved API key. If it cannot, that tenant's run stops straight away and the Hudu error is recorded in the logbook. Select **Test** to confirm the connection.
+Each tenant's synchronisation first checks that CIPP can reach Hudu with the saved API key. If it cannot, that tenant's run stops straight away and the Hudu error is recorded in the logbook. Select **Test** to confirm the connection. The run also stops, with an error in the logbook, when the Hudu company the tenant is mapped to cannot be read or no longer exists. Map the tenant to an existing company to resume its synchronisation.
 
 Use **Reschedule next sync date** to push the next run to a specific date, which is the cleanest way to keep the initial full synchronisation out of business hours.
 

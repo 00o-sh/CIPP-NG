@@ -1,3 +1,4 @@
+import { CippHead } from '../../../../components/CippComponents/CippHead'
 import { useMemo, useState } from 'react'
 import { Alert, Chip, Container, Stack, ToggleButton, ToggleButtonGroup } from '@mui/material'
 import { Grid } from '@mui/system'
@@ -9,6 +10,7 @@ import { useCippReportDB } from '../../../../components/CippComponents/CippRepor
 import { getIntuneDeviceActions } from '../../../../components/CippComponents/CippIntuneDeviceActions.jsx'
 import { ApiGetCall } from '../../../../api/ApiCall'
 import { useSettings } from '../../../../hooks/use-settings'
+import { useTenantLabel } from '../../../../hooks/use-tenant-label'
 import { getCippError } from '../../../../utils/get-cipp-error'
 import { tenantScope } from '../../../../utils/tenant-selection'
 
@@ -91,6 +93,7 @@ const groupBySetting = (rows) => {
 
 const Page = () => {
   const currentTenant = useSettings().currentTenant
+  const tenantLabel = useTenantLabel(currentTenant)
   const [filter, setFilter] = useState(null)
   const router = useRouter()
   // The query is empty on the first render of the static export, so the URL is read every render
@@ -109,7 +112,7 @@ const Page = () => {
     queryKey: 'ListDeviceNonCompliance',
     cacheName: 'IntuneNonCompliantSettings',
     syncTitle: 'Sync Non-Compliant Settings',
-    syncConfirmText: `Sync the non-compliant devices report for ${currentTenant}? Intune takes a few minutes to prepare it, and the table reloads when it is done.`,
+    syncConfirmText: `Sync the non-compliant devices report for ${tenantLabel}? Intune takes a few minutes to prepare it, and the table reloads when it is done.`,
     allowToggle: false,
     defaultCached: true,
   })
@@ -238,6 +241,7 @@ const Page = () => {
 
   return (
     <Container maxWidth={false} sx={{ flexGrow: 1, py: 2 }}>
+      <CippHead title="Non-Compliant Devices" />
       <Grid container spacing={2}>
         <Grid size={{ md: 12, xs: 12 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>

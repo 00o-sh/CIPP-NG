@@ -19,7 +19,7 @@ Within CIPP, there are two types of alerts. Choose one of the two cards at the t
 
 ## Alert Timing
 
-* **Audit Log Alerts** - Processed in near real-time, but a small delay of up to 15 minutes is normal.
+* **Audit Log Alerts** - A delay of up to 15 minutes is normal. See [How Audit Log Alerts Work](audit-log-alerts-explained.md).
 * **Scripted CIPP Alerts** - Each alert comes with a default recurrence suggested by the CIPP team, which you can adjust as needed. The available recurrences are every 30 minutes, hour, 4 hours, 6 hours, day, 7 days, 14 days, 21 days, 30 days or 365 days. Alerts whose data only refreshes on a schedule, such as daily, set a minimum run interval, and only recurrences at or above that minimum are offered for them.
 
 ## Tenant Selector
@@ -191,6 +191,10 @@ The **Alert on presence of specific app ids** alert reports any service principa
 {% endhint %}
 
 {% hint style="info" %}
+The **Alert on expiring application secrets** and **Alert on expiring application certificates** alerts take an optional list of apps to skip, by display name or application (client) id. Use it for apps that renew their own secrets or certificates, so they stop raising an alert for every credential they create.
+{% endhint %}
+
+{% hint style="info" %}
 The **Alert on users who rely on SMS or voice MFA with no telephony provider** alert reports enabled member accounts whose only second factor is SMS or voice, in tenants where no SMS or voice provider is live. Microsoft stops delivering these codes itself on 1 February 2027. Turn on the switch to also include users who have other methods but still default to SMS or voice. It reads the [MFA Report](../../../identity/reports/mfa-report.md "mention") cache, so sync that report first.
 {% endhint %}
 
@@ -203,7 +207,15 @@ The **Alert on pending license requests from users** alert reports requests that
 {% endhint %}
 
 {% hint style="info" %}
+The **Alert on Defender devices that need attention** alert reports devices that have stopped reporting to Defender, have an unhealthy sensor or antivirus that is not active or out of date, and Intune Windows computers that are not onboarded. See [devices.md](../../../security/defender/devices.md "mention") for what raises each reason.
+{% endhint %}
+
+{% hint style="info" %}
 The **Alert on Windows 365 Cloud PCs in their grace period, failed to provision or failing their connection check** alert raises one alert per Cloud PC and problem. A Cloud PC enters its grace period when its licence or provisioning policy assignment is removed, and is deprovisioned with everything on it deleted when the grace period ends, so the alert gives the date. Tenants without Windows 365 are skipped. It needs the **CloudPC.ReadWrite.All** permission, so refresh the tenant's permissions (CPV) after updating CIPP.
+{% endhint %}
+
+{% hint style="info" %}
+The **Alert on Defender for Office 365 email clean-up waiting for approval** alert reports each Defender for Office 365 alert whose automated investigation has found something to remove and is waiting for a person to approve it, with a link to the incident where it can be approved or rejected. Microsoft cancels actions nobody approves after a week. It needs Defender for Office 365 Plan 2, and reports no subject, sender or recipient.
 {% endhint %}
 
 {% @cipp-external-webpage-block/cyberdrain url="https://resources.cipp.app/?tab=alerts" fullWidth="true" %}
