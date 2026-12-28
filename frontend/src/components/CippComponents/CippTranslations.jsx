@@ -1,4 +1,5 @@
 export const CippTranslations = {
+  CippStatus: 'Retrieval Status',
   // Windows 365 Cloud PCs
   'connectivityResult.status': 'Connection',
   'lastRemoteActionResult.actionName': 'Last Action',
@@ -235,6 +236,21 @@ export const CippTranslations = {
   KeepVisible: 'Kept Visible',
   SnoozeUntilResolved: 'Snoozed Until Resolved',
   SnoozeVisible: 'Kept Visible',
+  // Audit log collection and diagnostics
+  CheckedUpToDateTime: 'Alerts Checked Up To',
+  CollectedUpToDateTime: 'Logs Collected Up To',
+  LastCollectedDateTime: 'Last Collected',
+  LastSuccessDateTime: 'Last Success',
+  NextTryDateTime: 'Next Try',
+  ErrorDateTime: 'Error Seen',
+  CollectionStartedDateTime: 'Collection Started',
+  OldestWaitingDateTime: 'Oldest Waiting Batch',
+  StartedDateTime: 'Started',
+  FinishedDateTime: 'Finished',
+  DelayMinutes: 'Delay (Minutes)',
+  WhatToDo: 'What To Do',
+  TookSeconds: 'Took (Seconds)',
+  LongestWorkerSeconds: 'Longest Worker (Seconds)',
   computerDnsName: 'Device Name',
   avMode: 'Antivirus Mode',
   avIsSignatureUpToDate: 'Signatures Up To Date',
@@ -255,4 +271,5 @@ export const CippTranslations = {
   billingProvisioning: 'Billing Setup',
   sessionCount: 'Sessions',
   enabledServices: 'Governed Services',
+  EventDateTime: 'When',
 }

@@ -1,8 +1,10 @@
 # Defender Indicators
 
-The custom indicators in Microsoft Defender for Endpoint for the selected tenant: file hashes, certificates, IP addresses, URLs and domains that Defender allows, audits, warns about or blocks on the tenant's devices. Use it to review what each client allows or blocks, to block a known bad file or site in several tenants in one step, and to remove indicators you no longer need, without opening each client's Defender portal.
+The custom indicators in Microsoft Defender for Endpoint for the selected tenant: file hashes, certificates, IP addresses, URLs and domains that Defender allows, audits, warns about or blocks on the tenant's devices. Use it to review what each client allows or blocks, to block a known bad file or site in several tenants in one step, and to remove indicators you no longer need, without opening each client's Defender portal. To keep the same list on many tenants and see where a tenant differs, use [Defender Indicator Templates](indicator-templates.md).
 
 With a single tenant selected the list is read live from Defender. All Tenants and tenant groups show the data stored by CIPP, which is refreshed every night. After adding or removing indicators, select **Sync** to see the change in All Tenants.
+
+Rows of type WebCategory are the categories of [Defender web content filtering](web-content-filtering.md) policies. They have no **Remove** action here, because removing one takes the category out of its policy.
 
 ## Action Buttons
 
@@ -107,7 +109,7 @@ Indicators only take effect on devices that meet Microsoft's requirements. In th
 On the devices:
 
 * IP address, URL and domain indicators need network protection in block mode.
-* File indicators need cloud-delivered protection and file hash computation turned on.
+* File indicators need cloud-delivered protection and file hash computation turned on. The **Defender Antivirus Policy** standard in Baselines can set both.
 
 Microsoft documents the full requirements for [file indicators](https://learn.microsoft.com/en-us/defender-endpoint/indicator-file), [certificate indicators](https://learn.microsoft.com/en-us/defender-endpoint/indicator-certificates) and [IP address, URL and domain indicators](https://learn.microsoft.com/en-us/defender-endpoint/indicator-ip-domain).
 

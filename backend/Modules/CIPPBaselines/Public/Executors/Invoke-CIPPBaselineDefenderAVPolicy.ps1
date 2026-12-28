@@ -45,6 +45,12 @@ function Invoke-CIPPBaselineDefenderAVPolicy {
     if ($Remediate.enableNetworkProtection) { $PolicySettings['EnableNetworkProtection'] = @{ value = (& $Pick $Remediate.enableNetworkProtection '0') } }
     if ($Remediate.cloudBlockLevel) { $PolicySettings['CloudBlockLevel'] = @{ value = (& $Pick $Remediate.cloudBlockLevel '0') } }
     if ($Remediate.puaProtection) { $PolicySettings['PUAProtection'] = @{ value = (& $Pick $Remediate.puaProtection '1') } }
+    foreach ($Name in 'ScheduledScanType', 'ScheduledScanDay', 'FileHashComputation', 'HideExclusionsFromLocalAdmins') {
+        if ("$($Remediate.$Name)" -ne '') { $PolicySettings[$Name] = @{ value = (& $Pick $Remediate.$Name) } }
+    }
+    foreach ($Name in 'ScheduledScanTime', 'DailyQuickScanTime') {
+        if ("$($Remediate.$Name)" -ne '') { $PolicySettings[$Name] = [int](& $Pick $Remediate.$Name) }
+    }
 
     $RemediationActions = @{}
     if ($Remediate.remediationLow) { $RemediationActions['Low'] = @{ value = (& $Pick $Remediate.remediationLow 'quarantine') } }
@@ -53,8 +59,12 @@ function Invoke-CIPPBaselineDefenderAVPolicy {
     if ($Remediate.remediationSevere) { $RemediationActions['Severe'] = @{ value = (& $Pick $Remediate.remediationSevere 'quarantine') } }
     if ($RemediationActions.Count -gt 0) { $PolicySettings['Remediation'] = $RemediationActions }
 
+    if ($PolicySettings.AssignTo -ne 'none' -and ($PolicySettings.AssignTo -eq 'customGroup' -or "$($Remediate.excludeGroup)".Trim()) -and -not $Current.assignmentGroups) {
+        throw 'The Intune policies could not be read on this run, so the groups were not checked. Nothing was changed.'
+    }
+
     if ([string]::IsNullOrWhiteSpace("$($Current.policyId)")) {
-        $Result = Set-CIPPDefenderAVPolicy -TenantFilter $TenantFilter -PolicySettings $PolicySettings -APIName 'Baselines'
+        $Result = Set-CIPPDefenderAVPolicy -TenantFilter $TenantFilter -PolicySettings $PolicySettings -Groups $Current.assignmentGroups -APIName 'Baselines'
         Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$Result" -Sev 'Info'
     } else {
         $Body = Set-CIPPDefenderAVPolicy -PolicySettings $PolicySettings -TemplateOnly

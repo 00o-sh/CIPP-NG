@@ -135,6 +135,8 @@ const CACHE_TYPE_COLLECTIONS = {
     "IntuneAssignmentFilters",
     "ManagedDeviceEncryptionStates",
     "ManagedDeviceProtectionStates",
+    "DefenderThreats",
+    "DefenderThreatSummary",
     "IntuneAppProtectionPolicies",
     "IntuneScripts",
     "IntuneReusableSettings",
@@ -208,6 +210,7 @@ const CACHE_TYPE_COLLECTIONS = {
     "TeamsResourceAccounts",
   ],
   Defender: ["DefenderMachines", "DefenderIndicators", "DefenderCVEs"],
+  DefenderXDR: ["DefenderDetectionRules"],
   DefenderForOffice365: [
     "ExoSafeLinksPolicies",
     "ExoSafeAttachmentPolicies",
@@ -230,6 +233,7 @@ export const CACHE_CATEGORY_LABELS = {
   SharePoint: "SharePoint / OneDrive",
   Teams: "Teams",
   Defender: "Defender (Endpoint)",
+  DefenderXDR: "Defender XDR",
   DefenderForOffice365: "Defender for Office 365",
   Other: "Other / ad-hoc",
 };

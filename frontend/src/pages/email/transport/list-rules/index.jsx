@@ -20,7 +20,6 @@ const Page = () => {
     syncTitle: "Sync Transport Rules",
     allowToggle: true,
     defaultCached: false,
-    allowAllTenantSync: true,
     serverPagination: true,
     cacheColumns: [],
   });
@@ -62,6 +61,7 @@ const Page = () => {
         <CippTransportRuleDrawer
           isEditMode={true}
           ruleId={row.Guid}
+          tenantFilter={row.Tenant}
           requiredPermissions={cardButtonPermissions}
           onSuccess={handleRuleSuccess}
           drawerVisible={drawerVisible}

@@ -64,6 +64,7 @@
     "description": "Enable the Sherweb integration to manage your CSP licensing from CIPP.",
     "helpText": "This integration allows you to manage your CSP licensing from CIPP. Purchase new licenses while adding or editing users in CIPP. Not a Sherweb partner? Sign up for the Sherweb Cloud Services for MSPs program.",
     "mappingRequired": true,
+    "autoMapSyncApi": true,
     "links": [
       {
         "name": "Sherweb CIPP Integration",
@@ -1095,6 +1096,17 @@
         "type": "switch",
         "name": "Hudu.MonitorDomains",
         "label": "Monitor domains in Hudu",
+        "condition": {
+          "field": "Hudu.Enabled",
+          "compareType": "is",
+          "compareValue": true,
+          "action": "disable"
+        }
+      },
+      {
+        "type": "switch",
+        "name": "Hudu.ExcludeOnMicrosoftDomains",
+        "label": "Exclude .onmicrosoft.com domains from the domain import",
         "condition": {
           "field": "Hudu.Enabled",
           "compareType": "is",

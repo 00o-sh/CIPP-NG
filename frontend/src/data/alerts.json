@@ -208,7 +208,7 @@
       },
       {
         "inputType": "textField",
-        "inputLabel": "Excluded mailbox UPNs (comma-separated). Supports custom variables like %excludefrommailboxalert% defined under CIPP > Settings > Custom Variables at tenant or AllTenants scope.",
+        "inputLabel": "Excluded mailbox UPNs (comma-separated). Supports custom variables like %excludefrommailboxalert%, set under Tenants > Global Variables or on a tenant's Manage Tenant page.",
         "inputName": "QuotaUsedExcludedMailboxes"
       },
       {
@@ -240,7 +240,7 @@
       },
       {
         "inputType": "textField",
-        "inputLabel": "Excluded mailbox UPNs (comma-separated). Supports custom variables like %excludefromarchivealert% defined under CIPP > Settings > Custom Variables at tenant or AllTenants scope.",
+        "inputLabel": "Excluded mailbox UPNs (comma-separated). Supports custom variables like %excludefromarchivealert%, set under Tenants > Global Variables or on a tenant's Manage Tenant page.",
         "inputName": "ArchiveQuotaExcludedMailboxes"
       }
     ],
@@ -368,6 +368,82 @@
     "name": "DefenderMalware",
     "label": "Alert on Defender Malware found  (Tenant must be on-boarded in Lighthouse)",
     "recommendedRunInterval": "4h"
+  },
+  {
+    "name": "DefenderDeviceHealth",
+    "label": "Alert on Defender devices that need attention",
+    "description": "Uses the stored Defender Devices and Intune data, refreshed nightly. Lists each device that is silent, has an unhealthy sensor, has antivirus that is not active or out of date, or is an Intune Windows computer that is not onboarded. A device not seen for longer than the upper limit counts as retired unless Intune still sees it. Needs Defender for Business or Defender for Endpoint Plan 2.",
+    "recommendedRunInterval": "1d",
+    "minimumRunInterval": "1d",
+    "requiresInput": true,
+    "multipleInput": true,
+    "inputs": [
+      {
+        "inputType": "autoComplete",
+        "inputLabel": "Reasons to alert on",
+        "inputName": "DefenderDeviceReasons",
+        "creatable": false,
+        "multiple": true,
+        "options": [
+          {
+            "label": "Silent: has not reported to Defender",
+            "value": "Silent"
+          },
+          {
+            "label": "Sensor unhealthy or communication impaired",
+            "value": "SensorUnhealthy"
+          },
+          {
+            "label": "Defender Antivirus not active",
+            "value": "AntivirusNotActive"
+          },
+          {
+            "label": "Antivirus signatures out of date",
+            "value": "SignaturesOutOfDate"
+          },
+          {
+            "label": "Antivirus version out of date (engine or platform)",
+            "value": "VersionOutOfDate"
+          },
+          {
+            "label": "Intune Windows computer not onboarded to Defender",
+            "value": "NotOnboarded"
+          }
+        ],
+        "defaultValue": [
+          {
+            "label": "Silent: has not reported to Defender",
+            "value": "Silent"
+          },
+          {
+            "label": "Sensor unhealthy or communication impaired",
+            "value": "SensorUnhealthy"
+          },
+          {
+            "label": "Defender Antivirus not active",
+            "value": "AntivirusNotActive"
+          },
+          {
+            "label": "Antivirus signatures out of date",
+            "value": "SignaturesOutOfDate"
+          },
+          {
+            "label": "Intune Windows computer not onboarded to Defender",
+            "value": "NotOnboarded"
+          }
+        ]
+      },
+      {
+        "inputType": "number",
+        "inputLabel": "Silent after (default: 7 days)",
+        "inputName": "DefenderDeviceSilentDays"
+      },
+      {
+        "inputType": "number",
+        "inputLabel": "Retired after (default: 90 days)",
+        "inputName": "DefenderDeviceRetiredDays"
+      }
+    ]
   },
   {
     "name": "DefenderIncidents",
@@ -515,6 +591,10 @@
     "label": "Alert on expiring application secrets",
     "recommendedRunInterval": "1d",
     "minimumRunInterval": "1d",
+    "requiresInput": true,
+    "inputType": "textField",
+    "inputLabel": "Excluded apps: display names or application (client) ids, comma-separated. Supports custom variables like %excludedapps%, set under Tenants > Global Variables or on a tenant's Manage Tenant page.",
+    "inputName": "InputValue",
     "description": "Reports app registration client secrets expiring within the next 30 days, and keeps reporting them for 7 days after they expire. Secrets that expired more than 7 days ago are not reported."
   },
   {
@@ -527,7 +607,11 @@
     "name": "AppCertificateExpiry",
     "label": "Alert on expiring application certificates",
     "recommendedRunInterval": "1d",
-    "minimumRunInterval": "1d"
+    "minimumRunInterval": "1d",
+    "requiresInput": true,
+    "inputType": "textField",
+    "inputLabel": "Excluded apps: display names or application (client) ids, comma-separated. Supports custom variables like %excludedapps%, set under Tenants > Global Variables or on a tenant's Manage Tenant page.",
+    "inputName": "InputValue"
   },
   {
     "name": "LongLivedAppCredentials",
@@ -1012,5 +1096,11 @@
     "recommendedRunInterval": "4h",
     "minimumRunInterval": "1h",
     "description": "A Cloud PC in its grace period is deprovisioned, with everything on it deleted, when the grace period ends. Tenants without Windows 365 are skipped."
+  },
+  {
+    "name": "PendingEmailRemediation",
+    "label": "Alert on Defender for Office 365 email clean-up waiting for approval (Plan 2)",
+    "recommendedRunInterval": "4h",
+    "description": "Defender for Office 365 investigates suspicious email and then waits for a person to approve the clean-up. Actions nobody approves expire after a week."
   }
 ]

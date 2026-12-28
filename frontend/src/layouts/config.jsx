@@ -433,14 +433,34 @@ export const nativeMenuItems = [
             permissions: ['Security.Defender.*'],
           },
           {
+            title: 'Defender Web Content Filtering',
+            path: '/security/defender/web-content-filtering',
+            permissions: ['Security.Defender.*'],
+          },
+          {
             title: 'Defender Indicators',
             path: '/security/defender/indicators',
+            permissions: ['Security.Defender.*'],
+          },
+          {
+            title: 'Indicator Templates',
+            path: '/security/defender/indicator-templates',
             permissions: ['Security.Defender.*'],
           },
           {
             title: 'Defender Deployment',
             path: '/security/defender/deployment',
             permissions: ['Security.Alert.*'],
+          },
+          {
+            title: 'Custom Detections',
+            path: '/security/defender/detection-rules',
+            permissions: ['Security.Defender.*'],
+          },
+          {
+            title: 'Custom Detection Templates',
+            path: '/security/defender/detection-rule-templates',
+            permissions: ['Security.Defender.*'],
           },
           {
             title: 'Vulnerabilities',
@@ -1360,11 +1380,6 @@ export const nativeMenuItems = [
         title: 'Advanced',
         permissions: ['CIPP.SuperAdmin.*'],
         items: [
-          // Lands on cipp-roles, not cipp-users: cipp-users is gated by the
-          // SuperAdminNG feature flag, and the nav filter drops any item whose
-          // path is in a disabled flag's Pages list - pointing here at cipp-users
-          // would hide the whole Authentication group (including the ungated
-          // SSO and SAM App pages) on non-NG instances.
           {
             title: 'Authentication',
             path: '/cipp/advanced/authentication/cipp-roles',

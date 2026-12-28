@@ -223,6 +223,43 @@
     ]
   },
   {
+    "name": "standards.AgentBlueprintTemplate",
+    "cat": "Templates",
+    "tag": [],
+    "helpText": "Deploys an Entra agent identity blueprint from a CIPP template, with its sponsors and the permissions its agents inherit. Permissions are granted with admin consent. No secrets or certificates are added.",
+    "docsDescription": "Deploys an agent identity blueprint from a CIPP template, found by its display name. Drift is reported when the description differs, a sponsor or permission from the template is missing, or agents inherit anything other than the template's permissions. Missing permissions are granted with admin consent. Sponsors and permissions added in the tenant are kept, and a disabled blueprint stays disabled.",
+    "executiveText": "Gives every tenant the same approved starting point for AI agents, with a named owner and only the access that was agreed.",
+    "label": "Agent Blueprint Template",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-12-26",
+    "powershellEquivalent": "Graph API: POST /applications/microsoft.graph.agentIdentityBlueprint",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.AgentBlueprintTemplate.agentBlueprintTemplate",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Select Agent Blueprint Template",
+        "required": true,
+        "api": {
+          "url": "/api/ListAgentBlueprintTemplates",
+          "labelField": "displayName",
+          "valueField": "GUID",
+          "queryKey": "ListAgentBlueprintTemplates"
+        }
+      }
+    ]
+  },
+  {
     "name": "standards.AllowOWAItemsToOtherAccounts",
     "cat": "Exchange Standards",
     "tag": [],
@@ -302,8 +339,8 @@
       "NIST SP 800-171 (3.14.6)",
       "ASD Blueprint (design/shared-services/defender/anti-phishing)"
     ],
-    "helpText": "This creates an Anti-Phishing policy. On tenants without Defender for Office 365 only the settings that exist there are graded; impersonation and mailbox-intelligence protection are skipped. With Defender for Office 365, the protected user list is left as it is unless you choose All licensed users, which matches it to licensed user mailboxes and keeps existing external entries, or Only the users listed, which replaces it.",
-    "docsDescription": "Creates or updates the Anti-Phishing policy and the rule that scopes it to every accepted domain. The graded property set depends on tenant licensing. With Defender for Office 365 it can also manage the users and custom domains protected from impersonation: every enabled, licensed member with a user mailbox plus any listed users and the external entries already in the policy, or only the listed users. By default the protected user list is left as it is. Exchange allows 350 users and 50 custom domains per policy.",
+    "helpText": "This creates an Anti-Phishing policy. On tenants without Defender for Office 365 only the settings that exist there are graded; impersonation and mailbox-intelligence protection are skipped. With Defender for Office 365, the protected user list is left as it is unless you choose All licensed users, which matches it to licensed user mailboxes and keeps existing external entries, or Only the users listed, which replaces it. The DMARC settings work on every tenant and are left alone unless you choose them.",
+    "docsDescription": "Creates or updates the Anti-Phishing policy and the rule that scopes it to every accepted domain. The graded property set depends on tenant licensing. With Defender for Office 365 it can also manage the users and custom domains protected from impersonation: every enabled, licensed member with a user mailbox plus any listed users and the external entries already in the policy, or only the listed users. By default the protected user list is left as it is. Exchange allows 350 users and 50 custom domains per policy. It can also set whether the sender's DMARC policy is honored and what happens for p=quarantine and p=reject, with or without Defender for Office 365; Microsoft recommends On, Quarantine and Reject. These are left alone unless chosen. For mail that passes through another filtering service first, see [Spoof protection and sender DMARC policies](https://learn.microsoft.com/defender-office-365/anti-phishing-policies-about#spoof-protection-and-sender-dmarc-policies).",
     "executiveText": "Detects attempts to impersonate staff and partner domains, and warns employees about unusual or first-contact senders. This is the main defence against business email compromise.",
     "label": "Default Anti-Phishing Policy",
     "impact": "Low Impact",
@@ -423,6 +460,78 @@
           }
         ],
         "default": "DefaultFullAccessPolicy"
+      },
+      {
+        "name": "standards.AntiPhishPolicy.HonorDmarcPolicy",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Honor DMARC policy",
+        "helperText": "Microsoft recommends On: mail that fails DMARC is then handled the way the sender's DMARC policy asks. If mail passes through another filtering service before Microsoft 365, Microsoft applies this only when Enhanced Filtering for Connectors is on for that service, and a service that changes messages can make genuine mail fail DMARC. Choose Off for a client where that blocks real mail.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Leave the tenant's setting",
+            "value": ""
+          },
+          {
+            "label": "On (Microsoft's recommendation)",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.AntiPhishPolicy.DmarcQuarantineAction",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "When the sender's DMARC policy is quarantine",
+        "helperText": "What happens to mail that fails DMARC when the sender's policy is p=quarantine. Microsoft recommends Quarantine. Used only while Honor DMARC policy is on.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Leave the tenant's setting",
+            "value": ""
+          },
+          {
+            "label": "Quarantine the message (Microsoft's recommendation)",
+            "value": "Quarantine"
+          },
+          {
+            "label": "Move to the Junk Email folder",
+            "value": "MoveToJmf"
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.AntiPhishPolicy.DmarcRejectAction",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "When the sender's DMARC policy is reject",
+        "helperText": "What happens to mail that fails DMARC when the sender's policy is p=reject. Microsoft recommends Reject. Used only while Honor DMARC policy is on.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Leave the tenant's setting",
+            "value": ""
+          },
+          {
+            "label": "Reject the message (Microsoft's recommendation)",
+            "value": "Reject"
+          },
+          {
+            "label": "Quarantine the message",
+            "value": "Quarantine"
+          }
+        ],
+        "default": ""
       },
       {
         "name": "standards.AntiPhishPolicy.MailboxIntelligenceProtectionAction",
@@ -1042,8 +1151,8 @@
     "name": "standards.AudienceTemplate",
     "cat": "Templates",
     "tag": [],
-    "helpText": "Keeps a group's members, owners, name and description in step with an audience. CIPP creates the group and remembers it by id, so renaming the audience renames the group in every tenant. A group is only created, or re-created, when no group has the audience's name; when one does, it is adopted only if adopting existing groups is on and exactly one group has that name.",
-    "docsDescription": "Evaluates the selected audience against the tenant's cached data and keeps one security group or mail-enabled security group equal to it: its user, device and group members, its owners, its name and, when the audience has one, its description. CIPP records the group's id per tenant, so the group is found again after it is renamed. Two switches, set on the audience and overridable here: adopt an existing group with the audience's name, and re-create the group when it has been deleted. A group is only created (or re-created) when no group has the audience's name; when exactly one does, it is adopted if adopting is on (a dynamic security group becomes assigned) and reported otherwise; when several do, nothing is created or adopted. A mail-enabled group only takes users with a mail address. The audience's own settings decide whether members who stop matching are removed, whether the group may be emptied and how many members one run may remove. Groups synced from on-premises and Microsoft 365 groups are never managed. Drift lists who would join and leave. Tenants without the licences an audience's rules need are skipped.",
+    "helpText": "Keeps a group's members, owners and description in step with an audience. CIPP creates the group with the audience's name and remembers it by id. A group is only created, or re-created, when no group has the audience's name; when one does, it is adopted only if adopting existing groups is on and exactly one group has that name.",
+    "docsDescription": "Evaluates the selected audience against the tenant's cached data and keeps one security group or mail-enabled security group equal to it: its user, device and group members, its owners and, when the audience has one, its description. CIPP records the group's id per tenant, so the group is found again after it is renamed. Two switches, set on the audience and overridable here: adopt an existing group with the audience's name, and re-create the group when it has been deleted. A group is only created (or re-created) when no group has the audience's name; when exactly one does, it is adopted if adopting is on (a dynamic security group becomes assigned) and reported otherwise; when several do, nothing is created or adopted. A mail-enabled group only takes users with a mail address. The audience's own settings decide whether members who stop matching are removed, whether the group may be emptied and how many members one run may remove. Groups synced from on-premises and Microsoft 365 groups are never managed. Drift lists who would join and leave. Tenants without the licences an audience's rules need are skipped.",
     "executiveText": "Keeps access and policy groups in step with rules defined once for every tenant, such as licensed staff or admins without strong MFA, instead of maintaining group members by hand.",
     "label": "Audience",
     "impact": "Medium Impact",
@@ -2370,11 +2479,40 @@
     ]
   },
   {
+    "name": "standards.BlockEnterpriseApps",
+    "cat": "Entra (AAD) Standards",
+    "tag": [],
+    "helpText": "Stops the listed applications from signing in to the tenant for every user, including apps users have already consented to. Enter app IDs (client IDs). An app that is not in the tenant yet is added turned off, so nobody can consent to it later. Removing an app from the list does not unblock it.",
+    "docsDescription": "Grades that every listed app ID has a service principal in the tenant and that it is disabled, from the ServicePrincipals cache. Remediation PATCHes the appId-addressed upsert endpoint with Prefer: create-if-missing, which disables an existing service principal or creates it disabled. CIPP's own app cannot be listed. Removing an app from the list does not re-enable it.",
+    "executiveText": "Blocks a known-bad application across every customer at once, so a phishing or rogue app cannot sign in or reach company data in any tenant.",
+    "label": "Block applications by app ID",
+    "impact": "High Impact",
+    "impactColour": "danger",
+    "addedDate": "2026-12-27",
+    "powershellEquivalent": "Graph: PATCH servicePrincipals(appId='{appId}') with Prefer: create-if-missing",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
+    "addedComponent": [
+      {
+        "name": "standards.BlockEnterpriseApps.apps",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "required": true,
+        "label": "App IDs to block"
+      }
+    ]
+  },
+  {
     "name": "standards.BlockMaliciousHosts",
     "cat": "Entra (AAD) Standards",
     "tag": [],
-    "helpText": "Blocks every sign-in from the networks on the selected block lists. Creates a named location for each list and one Conditional Access policy named 'CIPP: Block known malicious hosts' that blocks all users from those locations. Deselect a list to keep that network allowed, for example when a customer runs servers at that provider or uses that VPN. IPs you enter under excluded IPs are never blocked.",
-    "docsDescription": "Attackers rarely sign in from a home or office connection: they use rented cloud servers, commercial VPNs, Tor and hijacked networks. This standard blocks those networks for every user and every application. Each selected list becomes one or more IP named locations named 'CIPP Malicious hosts - <list> <number>' (a named location holds 2000 ranges, so a large list is split over several). One Conditional Access policy named 'CIPP: Block known malicious hosts' includes all of them with the Block control and is enabled straight away. IPs or ranges entered under excluded IPs are placed in a named location called 'Excluded from malicious policy', which the policy excludes. Deselecting a list removes its named locations. The policy applies to everyone, break-glass accounts included, so add the IPs you must always be able to sign in from to the excluded IPs. The lists ship with CIPP in Config/MaliciousHostLists and are updated with CIPP releases; the standard reports the locations as out of date and updates them when a release brings newer lists. The provider, VPN and Tor lists come from https://github.com/gripebomb/m365-entra-ip-block-lists. The Spamhaus DROP list is (c) The Spamhaus Project, https://www.spamhaus.org/blocklists/do-not-route-or-peer/. A tenant can hold 195 named locations; all lists together use about 22.",
+    "helpText": "Blocks every sign-in from the networks on the selected block lists. Creates a named location for each list and one Conditional Access policy named 'CIPP: Block known malicious hosts' that blocks all users from those locations. Deselect a list to keep that network allowed, for example when a customer runs servers at that provider or uses that VPN. IPs you enter under excluded IPs are never blocked. Microsoft Entra requires at least one excluded account, so the break-glass account is left out of the policy.",
+    "docsDescription": "Attackers rarely sign in from a home or office connection: they use rented cloud servers, commercial VPNs, Tor and hijacked networks. This standard blocks those networks for every user and every application. Each selected list becomes one or more IP named locations named 'CIPP Malicious hosts - <list> <number>' (a named location holds 2000 ranges, so a large list is split over several). One Conditional Access policy named 'CIPP: Block known malicious hosts' includes all of them with the Block control and is enabled straight away. IPs or ranges entered under excluded IPs are placed in a named location called 'Excluded from malicious policy', which the policy excludes. Deselecting a list removes its named locations. Microsoft Entra refuses a policy that blocks all users with nobody excluded, so the policy excludes the break-glass accounts you enter and, when that switch is on, the break-glass account CIPP detects from your other Conditional Access policies. The standard fails with an explanation when neither gives an account. The lists ship with CIPP in Config/MaliciousHostLists and are updated with CIPP releases; the standard reports the locations as out of date and updates them when a release brings newer lists. The provider, VPN and Tor lists come from https://github.com/gripebomb/m365-entra-ip-block-lists. The Spamhaus DROP list is (c) The Spamhaus Project, https://www.spamhaus.org/blocklists/do-not-route-or-peer/. A tenant can hold 195 named locations; all lists together use about 22.",
     "executiveText": "Stops sign-ins from networks attackers commonly use, such as anonymous VPNs, Tor and rented cloud servers, and from networks known to be run by criminals.",
     "label": "Conditional Access: Block known malicious hosts",
     "impact": "High Impact",
@@ -2468,6 +2606,20 @@
         "omitWhenBlank": true,
         "label": "Excluded IPs",
         "helperText": "Enter an IP address or a range such as 203.0.113.0/24. These are never blocked by this policy."
+      },
+      {
+        "name": "standards.BlockMaliciousHosts.excludeUsers",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "omitWhenBlank": true,
+        "label": "Break-glass accounts to exclude (user principal names or display names)"
+      },
+      {
+        "name": "standards.BlockMaliciousHosts.useDetectedBreakGlass",
+        "type": "switch",
+        "label": "Also exclude the break-glass account CIPP detects from your existing policies",
+        "default": true
       }
     ]
   },
@@ -5715,7 +5867,7 @@
       "Essential 8 (1673)"
     ],
     "helpText": "Deploys and enforces Microsoft Defender Attack Surface Reduction (ASR) rules via Intune. Controls 20 individual ASR rules that protect against common attack vectors. With a Policy Assignment chosen, it also checks that the policy is assigned to exactly that target.",
-    "docsDescription": "Grades the fixed-name 'ASR Default rules' policy rule by rule. A rule counts as enabled when it is in the policy and not set to off, so a rule the baseline turns off must be absent or off. Every rule that is on, or that the baseline wants on, must be in the chosen mode, and rules in another mode are named. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target. Per-rule exclusions already on the policy are kept for the rules that stay on, and so is its 'Attack Surface Reduction Only Exclusions' list. For a different mode per rule, use the Intune Template standard.",
+    "docsDescription": "Grades the fixed-name 'ASR Default rules' policy rule by rule. A rule counts as enabled when it is in the policy and not set to off, so a rule the baseline turns off must be absent or off. Every rule that is on, or that the baseline wants on, must be in the chosen mode, and rules in another mode are named. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, with the excluded groups named, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Group names are matched exactly against CIPP's synced groups; where one is missing or matches two groups, or the groups are more than 48 hours old, nothing is checked or changed on that tenant. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target. Per-rule exclusions already on the policy are kept for the rules that stay on, and so is its 'Attack Surface Reduction Only Exclusions' list. For a different mode per rule, use the Intune Template standard.",
     "executiveText": "Blocks the techniques malware abuses most - obfuscated scripts, Office macro exploitation, credential theft, ransomware behaviour - across every managed device.",
     "label": "Defender Attack Surface Reduction Rules",
     "impact": "High Impact",
@@ -5907,8 +6059,39 @@
           {
             "value": "AllDevicesAndUsers",
             "label": "All users and devices"
+          },
+          {
+            "value": "customGroup",
+            "label": "Custom group"
           }
         ]
+      },
+      {
+        "name": "standards.DefenderASRPolicy.customGroup",
+        "type": "textField",
+        "label": "Group name(s)",
+        "omitWhenBlank": true,
+        "helperText": "Exact group names or IDs, separated by commas. Every client this baseline covers needs them; where one is missing, this standard changes nothing there. Devices managed only by Defender, such as servers, ignore user groups.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueEq",
+          "compareValue": "customGroup"
+        },
+        "validators": {
+          "required": "Enter a group name"
+        }
+      },
+      {
+        "name": "standards.DefenderASRPolicy.excludeGroup",
+        "type": "textField",
+        "label": "Excluded group(s) (optional)",
+        "omitWhenBlank": true,
+        "helperText": "Exclude device groups from All devices or a device group, and user groups from All users or a user group. With All users and devices, an excluded device can still get the policy. Where a group is missing, this standard changes nothing there.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueNotEq",
+          "compareValue": "none"
+        }
       }
     ]
   },
@@ -5934,8 +6117,8 @@
       "ASD Blueprint (defender/endpoints/configuration-management/endpoint-security-policies)",
       "ASD Blueprint (design/endpoints/windows/security/microsoft-defender)"
     ],
-    "helpText": "Deploys and enforces a Microsoft Defender Antivirus configuration policy via Intune. Controls scanning behaviour, real-time protection, cloud protection, network protection, signature updates, CPU priority, and threat remediation actions. With a Policy Assignment chosen, it also checks that the policy is assigned to exactly that target.",
-    "docsDescription": "Grades the fixed-name 'Default AV Policy' settings catalog policy field by field from the cached settingInstance tree. The four threat remediation actions and the five choice settings (network protection, cloud block level, on-access protection, sample consent, PUA protection) grade only when configured, because the recreate omits blank ones; blank integer fields grade the write-side defaults (50/8/0). With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target.",
+    "helpText": "Deploys and enforces a Microsoft Defender Antivirus configuration policy via Intune. Controls scanning behaviour, real-time protection, cloud protection, network protection, signature updates, CPU priority, and threat remediation actions. It can also set unwanted app protection, the scheduled and daily scans, file hash computation and who can see exclusions. With a Policy Assignment chosen, it also checks that the policy is assigned to exactly that target.",
+    "docsDescription": "Grades the fixed-name 'Default AV Policy' settings catalog policy field by field from the cached settingInstance tree. The four threat remediation actions, the choice settings (network protection, cloud block level, on-access protection, sample consent, PUA protection, scheduled scan type and day, file hash computation, exclusion visibility) and the two scan times grade only when configured, because the recreate omits blank ones; blank integer fields grade the write-side defaults (50/8/0). With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, with the excluded groups named, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Group names are matched exactly against CIPP's synced groups; where one is missing or matches two groups, or the groups are more than 48 hours old, nothing is checked or changed on that tenant. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target. Scan recommendations come from Microsoft's Defender for Business next-generation protection page (https://learn.microsoft.com/en-us/defender-business/mdb-next-generation-protection).",
     "executiveText": "Ensures every company device runs a consistent, hardened antivirus configuration, protecting against malware while balancing performance.",
     "label": "Defender Antivirus Policy",
     "impact": "High Impact",
@@ -6331,6 +6514,318 @@
         ]
       },
       {
+        "name": "standards.DefenderAVPolicy.ScheduledScanType",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Scheduled Scan Type",
+        "helperText": "Microsoft recommends a quick scan for Defender for Business. A full scan checks every file and folder.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "1",
+            "label": "Quick scan"
+          },
+          {
+            "value": "2",
+            "label": "Full scan"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.ScheduledScanDay",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Scheduled Scan Day",
+        "helperText": "Microsoft's Defender for Business guidance is a weekly scan, and not to turn scheduled scans off. With this baseline's default settings a missed scheduled scan is not run later.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "0",
+            "label": "Every day"
+          },
+          {
+            "value": "1",
+            "label": "Sunday"
+          },
+          {
+            "value": "2",
+            "label": "Monday"
+          },
+          {
+            "value": "3",
+            "label": "Tuesday"
+          },
+          {
+            "value": "4",
+            "label": "Wednesday"
+          },
+          {
+            "value": "5",
+            "label": "Thursday"
+          },
+          {
+            "value": "6",
+            "label": "Friday"
+          },
+          {
+            "value": "7",
+            "label": "Saturday"
+          },
+          {
+            "value": "8",
+            "label": "Never (no scheduled scan)"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.ScheduledScanTime",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Scheduled Scan Time",
+        "helperText": "The device's local time for the scheduled scan. Pick a time when devices are usually on.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "0",
+            "label": "12:00 AM"
+          },
+          {
+            "value": "60",
+            "label": "1:00 AM"
+          },
+          {
+            "value": "120",
+            "label": "2:00 AM"
+          },
+          {
+            "value": "180",
+            "label": "3:00 AM"
+          },
+          {
+            "value": "240",
+            "label": "4:00 AM"
+          },
+          {
+            "value": "300",
+            "label": "5:00 AM"
+          },
+          {
+            "value": "360",
+            "label": "6:00 AM"
+          },
+          {
+            "value": "420",
+            "label": "7:00 AM"
+          },
+          {
+            "value": "480",
+            "label": "8:00 AM"
+          },
+          {
+            "value": "540",
+            "label": "9:00 AM"
+          },
+          {
+            "value": "600",
+            "label": "10:00 AM"
+          },
+          {
+            "value": "660",
+            "label": "11:00 AM"
+          },
+          {
+            "value": "720",
+            "label": "12:00 PM"
+          },
+          {
+            "value": "780",
+            "label": "1:00 PM"
+          },
+          {
+            "value": "840",
+            "label": "2:00 PM"
+          },
+          {
+            "value": "900",
+            "label": "3:00 PM"
+          },
+          {
+            "value": "960",
+            "label": "4:00 PM"
+          },
+          {
+            "value": "1020",
+            "label": "5:00 PM"
+          },
+          {
+            "value": "1080",
+            "label": "6:00 PM"
+          },
+          {
+            "value": "1140",
+            "label": "7:00 PM"
+          },
+          {
+            "value": "1200",
+            "label": "8:00 PM"
+          },
+          {
+            "value": "1260",
+            "label": "9:00 PM"
+          },
+          {
+            "value": "1320",
+            "label": "10:00 PM"
+          },
+          {
+            "value": "1380",
+            "label": "11:00 PM"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.DailyQuickScanTime",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Daily Quick Scan Time",
+        "helperText": "A quick scan every day at this local time, besides the scheduled scan. Microsoft lists 2:00 AM for Defender for Business.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "0",
+            "label": "12:00 AM"
+          },
+          {
+            "value": "60",
+            "label": "1:00 AM"
+          },
+          {
+            "value": "120",
+            "label": "2:00 AM"
+          },
+          {
+            "value": "180",
+            "label": "3:00 AM"
+          },
+          {
+            "value": "240",
+            "label": "4:00 AM"
+          },
+          {
+            "value": "300",
+            "label": "5:00 AM"
+          },
+          {
+            "value": "360",
+            "label": "6:00 AM"
+          },
+          {
+            "value": "420",
+            "label": "7:00 AM"
+          },
+          {
+            "value": "480",
+            "label": "8:00 AM"
+          },
+          {
+            "value": "540",
+            "label": "9:00 AM"
+          },
+          {
+            "value": "600",
+            "label": "10:00 AM"
+          },
+          {
+            "value": "660",
+            "label": "11:00 AM"
+          },
+          {
+            "value": "720",
+            "label": "12:00 PM"
+          },
+          {
+            "value": "780",
+            "label": "1:00 PM"
+          },
+          {
+            "value": "840",
+            "label": "2:00 PM"
+          },
+          {
+            "value": "900",
+            "label": "3:00 PM"
+          },
+          {
+            "value": "960",
+            "label": "4:00 PM"
+          },
+          {
+            "value": "1020",
+            "label": "5:00 PM"
+          },
+          {
+            "value": "1080",
+            "label": "6:00 PM"
+          },
+          {
+            "value": "1140",
+            "label": "7:00 PM"
+          },
+          {
+            "value": "1200",
+            "label": "8:00 PM"
+          },
+          {
+            "value": "1260",
+            "label": "9:00 PM"
+          },
+          {
+            "value": "1320",
+            "label": "10:00 PM"
+          },
+          {
+            "value": "1380",
+            "label": "11:00 PM"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.FileHashComputation",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "File Hash Computation",
+        "helperText": "File hash block indicators are less reliable without it. Microsoft warns it can slow a device that copies large files, such as from a network share over VPN.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "0",
+            "label": "Off"
+          },
+          {
+            "value": "1",
+            "label": "On"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.HideExclusionsFromLocalAdmins",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Exclusion Visibility for Local Admins",
+        "helperText": "Hidden: local administrators cannot see the exclusion list in Windows Security or PowerShell. The exclusions still apply.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "0",
+            "label": "Visible"
+          },
+          {
+            "value": "1",
+            "label": "Hidden"
+          }
+        ]
+      },
+      {
         "name": "standards.DefenderAVPolicy.AssignTo",
         "type": "autoComplete",
         "creatable": false,
@@ -6352,8 +6847,39 @@
           {
             "value": "AllDevicesAndUsers",
             "label": "All users and devices"
+          },
+          {
+            "value": "customGroup",
+            "label": "Custom group"
           }
         ]
+      },
+      {
+        "name": "standards.DefenderAVPolicy.customGroup",
+        "type": "textField",
+        "label": "Group name(s)",
+        "omitWhenBlank": true,
+        "helperText": "Exact group names or IDs, separated by commas. Every client this baseline covers needs them; where one is missing, this standard changes nothing there. Devices managed only by Defender, such as servers, ignore user groups.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueEq",
+          "compareValue": "customGroup"
+        },
+        "validators": {
+          "required": "Enter a group name"
+        }
+      },
+      {
+        "name": "standards.DefenderAVPolicy.excludeGroup",
+        "type": "textField",
+        "label": "Excluded group(s) (optional)",
+        "omitWhenBlank": true,
+        "helperText": "Exclude device groups from All devices or a device group, and user groups from All users or a user group. With All users and devices, an excluded device can still get the policy. Where a group is missing, this standard changes nothing there.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueNotEq",
+          "compareValue": "none"
+        }
       }
     ]
   },
@@ -6516,6 +7042,50 @@
     ]
   },
   {
+    "name": "standards.DefenderDetectionRuleTemplate",
+    "cat": "Templates",
+    "tag": [],
+    "helpText": "Keep a Defender XDR custom detection rule from a CIPP custom detection template in place: a missing rule is created, and an edited or switched off one is put back. The rules only raise alerts. A rule with another ID is never changed. A new rule runs at once over the past 30 days, and a rule on data the tenant does not collect never fires.",
+    "docsDescription": "One instance per selected custom detection template. CIPP keeps the rule whose ID belongs to the template, compared with CIPP's stored copy of the tenant's custom detections: the query (case matters), how often it runs, severity, name, alert title and description, recommended actions, tactics and techniques, entity mappings and, when the template has some, custom details. A missing rule is created switched on; a different or switched off one is updated in place, never deleted and created again; response actions and a device scope added by hand are removed. Another rule with the same name or alert title is reported as a conflict and nothing is written. A rule that Microsoft switched off and that still matches the template is reported and left off. Removing the standard or deleting the template leaves the rule in the tenant: remove it on the Custom Detections page.",
+    "executiveText": "Runs the same threat detections on every company, so an attack pattern that is watched for once is watched for everywhere, and a detection that was switched off or changed is restored.",
+    "label": "Defender Custom Detection Template",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-12-25",
+    "powershellEquivalent": "Microsoft Graph /security/rules/detectionRules",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MTP",
+      "WINDEFATP",
+      "THREAT_INTELLIGENCE",
+      "ATA",
+      "ADALLOM_S_STANDALONE"
+    ],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.DefenderDetectionRuleTemplate.defenderDetectionRuleTemplate",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Select Custom Detection Template",
+        "required": true,
+        "api": {
+          "url": "/api/ListDefenderDetectionRuleTemplates",
+          "labelField": "displayName",
+          "valueField": "GUID",
+          "queryKey": "ListDefenderDetectionRuleTemplates-picker",
+          "showRefresh": true
+        }
+      }
+    ]
+  },
+  {
     "name": "standards.DefenderEDRPolicy",
     "cat": "Defender Standards",
     "tag": [
@@ -6526,7 +7096,7 @@
       "ASD Blueprint (defender/endpoints/configuration-management/endpoint-security-policies)"
     ],
     "helpText": "Deploys and enforces a Microsoft Defender for Endpoint EDR configuration policy via Intune. Controls auto-configuration from the MDE connector and sample sharing. With a Policy Assignment chosen, it also checks that the policy is assigned to exactly that target.",
-    "docsDescription": "Grades the fixed-name 'EDR Configuration' policy: sample sharing and whether the configuration type is auto-from-connector. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target.",
+    "docsDescription": "Grades the fixed-name 'EDR Configuration' policy: sample sharing and whether the configuration type is auto-from-connector. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, with the excluded groups named, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Group names are matched exactly against CIPP's synced groups; where one is missing or matches two groups, or the groups are more than 48 hours old, nothing is checked or changed on that tenant. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target.",
     "executiveText": "Ensures consistent Endpoint Detection and Response onboarding across managed Windows devices, so security teams see every endpoint.",
     "label": "Defender EDR Configuration",
     "impact": "High Impact",
@@ -6578,8 +7148,39 @@
           {
             "value": "AllDevicesAndUsers",
             "label": "All users and devices"
+          },
+          {
+            "value": "customGroup",
+            "label": "Custom group"
           }
         ]
+      },
+      {
+        "name": "standards.DefenderEDRPolicy.customGroup",
+        "type": "textField",
+        "label": "Group name(s)",
+        "omitWhenBlank": true,
+        "helperText": "Exact group names or IDs, separated by commas. Every client this baseline covers needs them; where one is missing, this standard changes nothing there. Devices managed only by Defender, such as servers, ignore user groups.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueEq",
+          "compareValue": "customGroup"
+        },
+        "validators": {
+          "required": "Enter a group name"
+        }
+      },
+      {
+        "name": "standards.DefenderEDRPolicy.excludeGroup",
+        "type": "textField",
+        "label": "Excluded group(s) (optional)",
+        "omitWhenBlank": true,
+        "helperText": "Exclude device groups from All devices or a device group, and user groups from All users or a user group. With All users and devices, an excluded device can still get the policy. Where a group is missing, this standard changes nothing there.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueNotEq",
+          "compareValue": "none"
+        }
       }
     ]
   },
@@ -6588,7 +7189,7 @@
     "cat": "Defender Standards",
     "tag": [],
     "helpText": "Deploys and enforces a Microsoft Defender Antivirus exclusion policy via Intune for file extensions, paths, and processes. With a Policy Assignment chosen, it also checks that the policy is assigned to exactly that target.",
-    "docsDescription": "Grades the fixed-name 'Default AV Exclusion Policy': the three exclusion collections as sorted sets, so order never matters and any missing or extra entry is drift. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target.",
+    "docsDescription": "Grades the fixed-name 'Default AV Exclusion Policy': the three exclusion collections as sorted sets, so order never matters and any missing or extra entry is drift. With a Policy Assignment other than 'Do not assign', the policy's assignments must be exactly that target, with the excluded groups named, so any other group, exclusion or filter is drift; otherwise assignments are not checked. Group names are matched exactly against CIPP's synced groups; where one is missing or matches two groups, or the groups are more than 48 hours old, nothing is checked or changed on that tenant. Remediation creates the policy when it is missing and otherwise updates it in place, keeping its id and assignments, and replaces the assignments only when they differ from the chosen target.",
     "executiveText": "Keeps Defender exclusions consistent and centrally managed, preventing performance issues and false positives without ad-hoc local exclusions.",
     "label": "Defender AV Exclusion Policy",
     "impact": "Medium Impact",
@@ -6644,6 +7245,221 @@
           {
             "value": "AllDevicesAndUsers",
             "label": "All users and devices"
+          },
+          {
+            "value": "customGroup",
+            "label": "Custom group"
+          }
+        ]
+      },
+      {
+        "name": "standards.DefenderExclusionPolicy.customGroup",
+        "type": "textField",
+        "label": "Group name(s)",
+        "omitWhenBlank": true,
+        "helperText": "Exact group names or IDs, separated by commas. Every client this baseline covers needs them; where one is missing, this standard changes nothing there. Devices managed only by Defender, such as servers, ignore user groups.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueEq",
+          "compareValue": "customGroup"
+        },
+        "validators": {
+          "required": "Enter a group name"
+        }
+      },
+      {
+        "name": "standards.DefenderExclusionPolicy.excludeGroup",
+        "type": "textField",
+        "label": "Excluded group(s) (optional)",
+        "omitWhenBlank": true,
+        "helperText": "Exclude device groups from All devices or a device group, and user groups from All users or a user group. With All users and devices, an excluded device can still get the policy. Where a group is missing, this standard changes nothing there.",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "valueNotEq",
+          "compareValue": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "standards.DefenderIndicatorTemplate",
+    "cat": "Templates",
+    "tag": [],
+    "helpText": "Keep the files, certificates, IP addresses, URLs and domains of a Defender indicator template allowed or blocked. Only indicators this template created are ever removed; entries added by hand are never changed. IP addresses, URLs and domains need network protection on the devices, and files need file hash computation.",
+    "docsDescription": "Keep a Defender indicator template in place. A value counts as present when the tenant has an indicator for it with the template's action for all devices, whoever created it. An indicator for the same value with another action, or limited to device groups, is reported as a conflict, is never changed, and stops CIPP adding that value. Indicators the template created and no longer holds are removed; indicators added by hand, by another template, or changed in Defender since are left alone. Removing the baseline or deleting the template leaves its indicators in the tenant: to take them back, save the template with no values and let the baseline remediate once.",
+    "executiveText": "Applies the same list of blocked and trusted files and web addresses to every company, so a threat blocked once is blocked everywhere, and a trust decision that was withdrawn is withdrawn everywhere.",
+    "label": "Defender Indicator Template",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-12-25",
+    "powershellEquivalent": "Defender for Endpoint indicators API (import and BatchDelete)",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MDE_SMB",
+      "WINDEFATP",
+      "MDE_LITE"
+    ],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.DefenderIndicatorTemplate.defenderIndicatorTemplate",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Select Defender Indicator Template",
+        "required": true,
+        "api": {
+          "url": "/api/ListDefenderIndicatorTemplates",
+          "labelField": "pickerLabel",
+          "valueField": "GUID",
+          "queryKey": "ListDefenderIndicatorTemplates-picker",
+          "showRefresh": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "standards.DefenderWebContentFiltering",
+    "cat": "Defender Standards",
+    "tag": [],
+    "helpText": "Blocks the chosen website categories on every device with Microsoft Defender for Endpoint, through a Defender web content filtering policy named 'CIPP Web Content Filtering'. Categories that are not chosen are audited. This is Defender's filtering on the device, not the web content filtering of Entra Global Secure Access. It works when Web content filtering is on in the Defender portal (on by default in Defender for Business), SmartScreen is on for Edge and network protection is in block mode for other browsers (the Defender Antivirus baseline sets it). With a third-party antivirus only Edge is filtered. Devices can take up to two hours to follow a change.",
+    "docsDescription": "Grades the cached Microsoft Defender web content filtering policies. Compliant when every chosen category is blocked by a policy that covers all devices, whoever made it. CIPP's own policy, 'CIPP Web Content Filtering', holds every category CIPP knows: the chosen ones blocked, the rest audited. When a policy made elsewhere already blocks what is chosen, CIPP creates nothing. Defender for Business allows one policy per tenant: if a policy made elsewhere is in the way, CIPP names it and changes nothing. CIPP never changes or deletes a policy under another name. Where CIPP's policy cannot be changed in place, it is removed and created again.",
+    "executiveText": "Stops company devices from reaching the kinds of website the business does not allow, such as adult or illegal content, and records visits to the rest.",
+    "label": "Defender Web Content Filtering",
+    "impact": "High Impact",
+    "impactColour": "danger",
+    "addedDate": "2026-12-26",
+    "powershellEquivalent": "Microsoft Defender portal, Settings > Endpoints > Web content filtering",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MDE_SMB",
+      "WINDEFATP",
+      "MDE_LITE"
+    ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.DefenderWebContentFiltering.blockedCategories",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": false,
+        "required": true,
+        "label": "Website categories to block",
+        "helperText": "Every other category is audited. Choose at least one.",
+        "options": [
+          {
+            "label": "Adult content: Cults",
+            "value": "Cults"
+          },
+          {
+            "label": "Adult content: Gambling",
+            "value": "Gambling"
+          },
+          {
+            "label": "Adult content: Nudity",
+            "value": "Nudity"
+          },
+          {
+            "label": "Adult content: Pornography/Sexually explicit",
+            "value": "Pornography/Sexually explicit"
+          },
+          {
+            "label": "Adult content: Sex education",
+            "value": "Sex education"
+          },
+          {
+            "label": "Adult content: Tasteless",
+            "value": "Tasteless"
+          },
+          {
+            "label": "Adult content: Violence",
+            "value": "Violence"
+          },
+          {
+            "label": "High bandwidth: Download sites",
+            "value": "Download sites"
+          },
+          {
+            "label": "High bandwidth: Image sharing",
+            "value": "Image sharing"
+          },
+          {
+            "label": "High bandwidth: Peer-to-peer",
+            "value": "Peer-to-peer"
+          },
+          {
+            "label": "High bandwidth: Streaming media & downloads",
+            "value": "Streaming media & downloads"
+          },
+          {
+            "label": "Legal liability: Child abuse images",
+            "value": "Child abuse images"
+          },
+          {
+            "label": "Legal liability: Criminal activity",
+            "value": "Criminal activity"
+          },
+          {
+            "label": "Legal liability: Hacking",
+            "value": "Hacking"
+          },
+          {
+            "label": "Legal liability: Hate & intolerance",
+            "value": "Hate & intolerance"
+          },
+          {
+            "label": "Legal liability: Illegal drug",
+            "value": "Illegal drug"
+          },
+          {
+            "label": "Legal liability: Illegal software",
+            "value": "Illegal software"
+          },
+          {
+            "label": "Legal liability: School cheating",
+            "value": "School cheating"
+          },
+          {
+            "label": "Legal liability: Self-harm",
+            "value": "Self-harm"
+          },
+          {
+            "label": "Legal liability: Weapons",
+            "value": "Weapons"
+          },
+          {
+            "label": "Leisure: Chat",
+            "value": "Chat"
+          },
+          {
+            "label": "Leisure: Games",
+            "value": "Games"
+          },
+          {
+            "label": "Leisure: Instant messaging",
+            "value": "Instant messaging"
+          },
+          {
+            "label": "Leisure: Professional network",
+            "value": "Professional network"
+          },
+          {
+            "label": "Leisure: Social networking",
+            "value": "Social networking"
+          },
+          {
+            "label": "Leisure: Web-based email",
+            "value": "Web-based email"
           }
         ]
       }
@@ -12637,6 +13453,12 @@
         "default": ""
       },
       {
+        "name": "standards.IntuneTemplate.createGroups",
+        "type": "switch",
+        "label": "Create groups if they do not exist (from the group template of the same name when there is one; wildcard names are never created)",
+        "default": false
+      },
+      {
         "name": "standards.IntuneTemplate.assignmentFilter",
         "type": "textField",
         "label": "Assignment filter name (optional, wildcards allowed)",
@@ -12753,6 +13575,12 @@
         "type": "textField",
         "label": "Exclude groups (comma-separated, wildcards allowed)",
         "default": ""
+      },
+      {
+        "name": "standards.IntuneTemplatePackage.createGroups",
+        "type": "switch",
+        "label": "Create groups if they do not exist (from the group template of the same name when there is one; wildcard names are never created)",
+        "default": false
       },
       {
         "name": "standards.IntuneTemplatePackage.assignmentFilter",
@@ -14540,8 +15368,8 @@
       "ASD Blueprint (entra-id/applications/enterprise-applications/consent-and-permissions/user-consent-settings)",
       "ASD Blueprint (design/shared-services/microsoft-365/services-and-addins)"
     ],
-    "helpText": "Routes user application consent through the CIPP consent policy so only allow-listed applications can be consented to without admin review.",
-    "docsDescription": "Grades that the default user role's permission grant policy is the CIPP consent policy and that every expected include exists - the fixed Office 365 Management delegated include plus delegated and application includes per allowed app. Includes added by hand are not graded; remediation only ever adds. All writes are delegated - the authorization policy rejects app-only tokens.",
+    "helpText": "Routes user application consent through the CIPP consent policy, so users can only consent to allow-listed applications, plus low-risk permissions for apps from verified publishers or this organization when that option is on. Everything else needs admin approval.",
+    "docsDescription": "Grades that the default user role's only user consent policy is the CIPP consent policy and that every expected include exists - the fixed Office 365 Management delegated include plus delegated and application includes per allowed app. With low-risk consent allowed, the policy also includes delegated low-classified permissions for apps from verified publishers and apps registered in the tenant (the same conditions as Microsoft's low-risk setting), and Microsoft Graph's email, offline_access, openid, profile and User.Read permissions are classified low. Includes added by hand are not graded; remediation only ever adds, so turning an option off later does not remove what it added. Teams resource-specific consent settings on the default user role are kept. All writes are delegated - the authorization policy rejects app-only tokens.",
     "executiveText": "Blocks the most common OAuth phishing path by requiring admin review before applications gain access to company data, while allow-listed business apps keep working frictionlessly.",
     "label": "Require admin consent for applications (Prevent OAuth phishing)",
     "impact": "Medium Impact",
@@ -14567,38 +15395,14 @@
         "label": "Allowed application IDs, comma separated (optional)",
         "omitWhenBlank": true,
         "type": "textField"
+      },
+      {
+        "name": "standards.OauthConsent.AllowLowRisk",
+        "type": "switch",
+        "label": "Also let users consent to low-risk permissions for apps from verified publishers or this organization",
+        "default": false
       }
     ]
-  },
-  {
-    "name": "standards.OauthConsentLowSec",
-    "cat": "Entra (AAD) Standards",
-    "tag": [
-      "IntegratedApps",
-      "CMMC (AC.L1-b.1.ii)",
-      "CMMC (AC.L2-3.1.2)",
-      "CMMC (CM.L2-3.4.9)",
-      "FedRAMP B-D (KSI-IAM-ELP)",
-      "NIST SP 800-171 (3.1.2)",
-      "NIST SP 800-171 (3.4.9)"
-    ],
-    "helpText": "Sets the default oauth consent level so users can consent to applications that have low risks. This standard conflicts with the \"Require admin consent for applications\" standard; only one of the two should be assigned per tenant.",
-    "docsDescription": "Allows users to consent to applications with low assigned risk. This standard conflicts with the \"Require admin consent for applications (Prevent OAuth phishing)\" (OauthConsent) standard. Enabling both on the same tenant causes a remediation conflict, so only assign one.",
-    "executiveText": "Allows employees to approve low-risk applications without administrative intervention, balancing security with productivity. This provides a middle ground between complete restriction and open access, enabling business agility while maintaining protection against high-risk applications.",
-    "label": "Allow users to consent to applications with low security risk (Prevent OAuth phishing. Lower impact, less secure)",
-    "impact": "Medium Impact",
-    "impactColour": "warning",
-    "addedDate": "2022-08-16",
-    "powershellEquivalent": "Update-MgPolicyAuthorizationPolicy",
-    "recommendedBy": [],
-    "requiredCapabilities": [],
-    "secureScoreImpact": 4,
-    "expected": {
-      "permissionGrantPolicyIdsAssignedToDefaultUserRole": [
-        "ManagePermissionGrantsForSelf.microsoft-user-default-low"
-      ]
-    },
-    "addedComponent": []
   },
   {
     "name": "standards.OneDriveDefaultStorage",
@@ -15120,8 +15924,8 @@
     "name": "standards.PhishSimSpoofIntelligence",
     "cat": "Exchange Standards",
     "tag": [],
-    "helpText": "Allows the configured phishing simulation sending infrastructures through spoof intelligence. Optionally removes entries outside the configured list.",
-    "docsDescription": "Grades which configured sending infrastructures are missing from the spoof intelligence allow list; entries added by hand are left alone unless strict ownership is enabled, in which case entries outside the configured set grade and remediate as removals. Each allowed domain is written for both Internal and External spoof types.",
+    "helpText": "Allows the configured phishing simulation sending infrastructures through spoof intelligence. Optionally removes every other allow pair, including pairs added on the Spoofed Senders page.",
+    "docsDescription": "Grades which configured sending infrastructures are missing from the spoof intelligence allow list; entries added by hand are left alone unless strict ownership is enabled, in which case allow entries outside the configured set, including pairs added on the Spoofed Senders page, grade and remediate as removals. Blocked entries are never removed. Each allowed domain is written for both Internal and External spoof types.",
     "executiveText": "Lets sanctioned phishing simulation platforms deliver their test emails without being blocked as spoofing, so security awareness campaigns actually reach users.",
     "label": "Allow Phishing Simulations in Spoof Intelligence",
     "impact": "Medium Impact",
@@ -15258,6 +16062,90 @@
         "label": "Skip members of these groups (display names)"
       }
     ]
+  },
+  {
+    "name": "standards.PriorityAccountGroup",
+    "cat": "Defender Standards",
+    "tag": [],
+    "helpText": "Marks the direct members of a named group as priority accounts. It only adds the mark: accounts outside the group keep theirs. Microsoft allows 250 priority accounts.",
+    "docsDescription": "Marks every direct member of the named group that has a mailbox as a Microsoft 365 priority account. Members of nested groups and members without a mailbox are listed but not marked, dynamic groups are not supported, and priority accounts outside the group are listed and left as they are. Members over Microsoft's limit of 250 are listed and not marked. Stronger mail filtering for priority accounts needs Defender for Office 365 Plan 2.",
+    "executiveText": "Keeps owners, finance staff and other high value people marked as priority accounts, so threats against them stand out in security reports.",
+    "label": "Mark a group's members as priority accounts",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-24",
+    "powershellEquivalent": "Set-User -Identity <user> -VIP $true",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      [
+        "ATP_ENTERPRISE",
+        "ATP_ENTERPRISE_GOV",
+        "THREAT_INTELLIGENCE",
+        "THREAT_INTELLIGENCE_GOV"
+      ],
+      [
+        "EXCHANGE_S_STANDARD",
+        "EXCHANGE_S_ENTERPRISE",
+        "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
+        "EXCHANGE_S_ENTERPRISE_GOV",
+        "EXCHANGE_LITE"
+      ]
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "membersToMark": [],
+      "overLimit": []
+    },
+    "addedComponent": [
+      {
+        "name": "standards.PriorityAccountGroup.GroupName",
+        "type": "textField",
+        "label": "Group name",
+        "helperText": "Display name of a group with assigned members. Its direct members are marked.",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "standards.PriorityAccountProtection",
+    "cat": "Defender Standards",
+    "tag": [
+      "CIS M365 7.0.0 (2.4.1)"
+    ],
+    "helpText": "Keeps priority account protection on, so accounts marked as priority get stronger mail filtering. Needs Defender for Office 365 Plan 2.",
+    "docsDescription": "Turns priority account protection on in Defender for Office 365. Microsoft has it on by default with Plan 2, so this reports and restores it when someone has switched it off. CIS 2.4.1 also requires two alert policies for priority accounts, which this standard does not create.",
+    "executiveText": "Gives the people attackers target most, such as owners and finance staff, stronger email protection.",
+    "label": "Turn on priority account protection",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-24",
+    "powershellEquivalent": "Set-EmailTenantSettings -EnablePriorityAccountProtection $true",
+    "recommendedBy": [
+      "CIS"
+    ],
+    "requiredCapabilities": [
+      [
+        "THREAT_INTELLIGENCE",
+        "THREAT_INTELLIGENCE_GOV"
+      ],
+      [
+        "EXCHANGE_S_STANDARD",
+        "EXCHANGE_S_ENTERPRISE",
+        "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
+        "EXCHANGE_S_ENTERPRISE_GOV",
+        "EXCHANGE_LITE"
+      ]
+    ],
+    "appliesToTest": [
+      "CIS_2_4_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnablePriorityAccountProtection": true
+    },
+    "addedComponent": []
   },
   {
     "name": "standards.ProfilePhotos",
@@ -18409,7 +19297,7 @@
     ],
     "helpText": "Enables TAP and sets the default TAP lifetime to 1 hour. This configuration also allows you to select if a TAP is single use or multi-logon.",
     "docsDescription": "Enables Temporary Access Pass generation for the tenant.",
-    "executiveText": "Enables temporary access passes that IT administrators can generate for employees who are locked out or need emergency access to systems. These time-limited passs provide a secure way to restore access without compromising long-term security policies.",
+    "executiveText": "Enables temporary access passes that IT administrators can generate for employees who are locked out or need emergency access to systems. These time-limited passes provide a secure way to restore access without compromising long-term security policies.",
     "label": "Enable Temporary Access Passes (TAP)",
     "impact": "Low Impact",
     "impactColour": "info",
@@ -22371,7 +23259,7 @@
       "ASD Blueprint (design/endpoints/applications/microsoft-teams-client)"
     ],
     "helpText": "Enables or disables the built-in Report button in Outlook, optionally routing reported messages to a custom mailbox as well as, or instead of, Microsoft. Optional settings for Teams reporting, the messages users see before and after reporting, your logo, result emails and reporting from quarantine start on Do not change, which leaves the tenant's current value alone and out of the drift check.",
-    "docsDescription": "Grades the report submission policy and rule against the chosen posture: enabled (reports to Microsoft), enabled with a custom address (all three report types route to it and the rule is enabled), or disabled. When a custom address is set, the 'Send reported items to' setting controls whether reports also go to Microsoft or to the reporting mailbox only (for third-party phishing report services). The configured address supports tenant %variable% replacement. Remediation creates or updates the default policy and rule, removing the rule when reporting is turned off. The optional settings map to ReportChatMessageEnabled (turning Teams reporting off also clears ReportChatMessageToCustomizedAddressEnabled), PreSubmitMessageEnabled, PostSubmitMessageEnabled, EnableOrganizationBranding, EnableUserEmailNotification and DisableQuarantineReportingOption on the report submission policy. Exchange requires result emails to stay on when reports go to the reporting mailbox only.",
+    "docsDescription": "Grades the report submission policy and rule against the chosen posture: enabled (reports to Microsoft), enabled with a custom address (all three report types route to it and the rule is enabled), or disabled. When a custom address is set, the 'Send reported items to' setting controls whether reports also go to Microsoft or to the reporting mailbox only (for third-party phishing report services). The configured address supports tenant %variable% replacement. Remediation creates or updates the default policy and rule, removing the rule when reporting is turned off. The optional settings map to ReportChatMessageEnabled (turning Teams reporting off also clears ReportChatMessageToCustomizedAddressEnabled; sending Teams reports to the same place as reported mail also sets ReportChatMessageToCustomizedAddressEnabled and ReportChatMessageAddresses), PreSubmitMessageEnabled, PostSubmitMessageEnabled, EnableOrganizationBranding, EnableUserEmailNotification and DisableQuarantineReportingOption on the report submission policy. Exchange requires result emails to stay on when reports go to the reporting mailbox only.",
     "executiveText": "Governs how employees report suspicious email: enabling the built-in report button routes phishing reports to Microsoft and optionally to the security team, turning users into a detection layer.",
     "label": "Set the state of the built-in Report button in Outlook",
     "impact": "Medium Impact",
@@ -22452,11 +23340,16 @@
             "value": true
           },
           {
+            "label": "On, sent to the same place as reported mail",
+            "value": "SameAsMail"
+          },
+          {
             "label": "Off",
             "value": false
           }
         ],
-        "default": ""
+        "default": "",
+        "helperText": "Same place as reported mail follows the report button settings above: Microsoft, the reporting mailbox, or both. It is skipped while the button is Disabled, and on tenants without Defender for Office 365 or in US government clouds."
       },
       {
         "name": "standards.UserSubmissions.confirmBeforeReporting",
