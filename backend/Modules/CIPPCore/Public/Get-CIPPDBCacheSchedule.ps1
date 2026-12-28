@@ -28,6 +28,7 @@ function Get-CIPPDBCacheSchedule {
                 'ServicePrincipals'
                 'Apps'
                 'AppFederatedCredentials'
+                'AgentBlueprints'
                 'Devices'
                 'Organization'
                 'Roles'
@@ -205,6 +206,7 @@ function Get-CIPPDBCacheSchedule {
                 'DetectedApps'
                 'IntuneAppInstallStatus'
                 'IntuneNonCompliantSettings'
+                'DefenderThreats'
             )
         }
         Compliance                       = @{
@@ -225,9 +227,9 @@ function Get-CIPPDBCacheSchedule {
             Types   = @(
                 'DefenderCVEs'
                 'DefenderMachines'
-                'DefenderIndicators'
             )
         }
+        DefenderIndicators               = @{ License = 'DefenderForEndpoint' }
         DefenderForOffice365             = @{
             License = 'DefenderForOffice365'
             Service = 'Exchange'
@@ -239,6 +241,7 @@ function Get-CIPPDBCacheSchedule {
                 'ExoTeamsProtectionPolicyRule'
             )
         }
+        DefenderDetectionRules           = @{ License = 'DefenderXDR' }
         SharePoint                       = @{
             License = 'SharePoint'
             Service = 'SharePoint'

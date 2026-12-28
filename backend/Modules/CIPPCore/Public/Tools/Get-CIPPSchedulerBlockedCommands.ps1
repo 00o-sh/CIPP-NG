@@ -13,6 +13,7 @@ function Get-CIPPSchedulerBlockedCommands {
     return @(
         # Token & authentication functions - would exfiltrate access/refresh tokens
         'Get-GraphToken'
+        'Get-GraphTokenRequest'
         'Get-GraphTokenFromCert'
         'New-CIPPCertificateAssertion'
         'Get-ClassicAPIToken'
@@ -218,7 +219,10 @@ function Get-CIPPSchedulerBlockedCommands {
         'Start-SAMCredentialMonitorTimer'
         'Start-TableCleanup'
         'Start-WebhookOrchestrator'
+        'Start-AccountMonitorHealthCheck'
         'Start-ApplicationOrchestrator'
+        'Start-AuditLogFeedV3'
+        'Start-AuditLogIngestionV2'
         'Start-AuditLogPlannerV2'
         'Start-BillingTimer'
         'Start-CIPPBaselineOrchestrator'

@@ -161,6 +161,97 @@ Describe 'Get-CIPPBaselineDefenderAVPolicyState' {
     }
 }
 
+Describe 'Defender antivirus recommended settings' {
+    BeforeAll {
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Set-CIPPDefenderAVPolicy.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Expand-CIPPBaselineToken.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Invoke-CIPPBaselineStandard.ps1')
+        function ConvertTo-CIPPODataFilterValue { param($Value) $Value }
+        function Add-CIPPBaselineHistoryEvent { }
+        function Set-CIPPBaselineResult { }
+        function Send-CIPPBaselineAlert { }
+        $P = 'device_vendor_msft_policy_config_defender'
+        $C = 'device_vendor_msft_defender_configuration'
+        $script:Picked = @(
+            @{ Variable = 'PUAProtection'; Pick = '1'; Id = "${P}_puaprotection"; Instance = 'c0135c2a-f802-44f4-9b71-b0b976411b8c'; Template = '2d790211-18cb-4e32-b8cc-97407e2c0b45'; Sent = "${P}_puaprotection_1"; Property = 'puaProtection'; Graded = '1' }
+            @{ Variable = 'ScheduledScanType'; Pick = '1'; Id = "${P}_scanparameter"; Instance = '27ca2652-46f3-4cc7-83f2-bf85ff722d84'; Template = '70c8f42e-ee6a-4ef1-a070-cb0e9d472581'; Sent = "${P}_scanparameter_1"; Property = 'scheduledScanType'; Graded = '1' }
+            @{ Variable = 'ScheduledScanDay'; Pick = '0'; Id = "${P}_schedulescanday"; Instance = '087d3362-7e78-4983-96bc-1f4ea183f0e4'; Template = '7f4d9dda-6d48-4353-90ca-9fa7164c7215'; Sent = "${P}_schedulescanday_0"; Property = 'scheduledScanDay'; Graded = '0' }
+            @{ Variable = 'ScheduledScanTime'; Pick = '0'; Id = "${P}_schedulescantime"; Instance = '66d36baa-74ee-498d-958a-af477008c850'; Template = 'a204c511-6130-473a-b05f-93bda521aba9'; Sent = 0; Property = 'scheduledScanTime'; Graded = '12:00 AM' }
+            @{ Variable = 'DailyQuickScanTime'; Pick = '780'; Id = "${P}_schedulequickscantime"; Instance = '784a4af1-33fa-45f2-b945-138b7ff3bcb6'; Template = '5d5c55c8-1a4e-4272-830d-8dc64cd3ac03'; Sent = 780; Property = 'dailyQuickScanTime'; Graded = '1:00 PM' }
+            @{ Variable = 'FileHashComputation'; Pick = '1'; Id = "${C}_enablefilehashcomputation"; Instance = '390f785e-e1d1-4df9-94c6-fb35a90686a0'; Template = '73a3f6bc-955a-43ec-888a-9fa1ab889b50'; Sent = "${C}_enablefilehashcomputation_1"; Property = 'fileHashComputation'; Graded = '1' }
+            @{ Variable = 'HideExclusionsFromLocalAdmins'; Pick = '0'; Id = "${C}_hideexclusionsfromlocaladmins"; Instance = '08a46f8d-af16-425b-9344-4e990e7a443f'; Template = '95426658-c837-4aa1-bbc6-5426fd58c7ee'; Sent = "${C}_hideexclusionsfromlocaladmins_0"; Property = 'hideExclusionsFromLocalAdmins'; Graded = '0' }
+        )
+        function Invoke-AvRun {
+            param($Variables, $Policy, [switch]$Remediate)
+            $script:Policy = $Policy
+            $Item = @{ TenantFilter = $script:Tenant; Standard = 'DefenderAVPolicy'; BaseName = 'DefenderAVPolicy'; Variables = $Variables; Tiers = @(); RemediateEnabled = [bool]$Remediate }
+            Invoke-CIPPBaselineStandard -Item $Item -Mode 'run'
+        }
+    }
+
+    BeforeEach {
+        $script:Sent = $null
+        Mock New-CIPPDbRequest { @($script:Policy) }
+        Mock New-GraphPostRequest { $script:Sent = $body | ConvertFrom-Json -Depth 20; @{ id = 'new-id' } }
+        $script:Other = [PSCustomObject]@{ id = 'x'; name = 'Another policy' }
+    }
+
+    It 'writes every picked setting with its template ids, midnight included, and grades it back' {
+        $Variables = @{}
+        foreach ($Row in $script:Picked) { $Variables[$Row.Variable] = @{ label = 'picked'; value = $Row.Pick } }
+        $null = Invoke-AvRun -Variables $Variables -Policy $script:Other -Remediate
+        foreach ($Row in $script:Picked) {
+            $Instance = $script:Sent.settings.settingInstance.Where({ $_.settingDefinitionId -eq $Row.Id })[0]
+            $Instance.settingInstanceTemplateReference.settingInstanceTemplateId | Should -Be $Row.Instance
+            $Value = $Instance.choiceSettingValue ?? $Instance.simpleSettingValue
+            $Value.settingValueTemplateReference.settingValueTemplateId | Should -Be $Row.Template
+            $Value.value | Should -Be $Row.Sent
+        }
+
+        $Result = Invoke-AvRun -Variables $Variables -Policy $script:Sent
+        $Result.Status | Should -Be 'Compliant'
+        foreach ($Row in $script:Picked) { $Result.CurrentValue.($Row.Property) | Should -BeExactly $Row.Graded }
+
+        $script:Sent.settings.Where({ $_.settingInstance.settingDefinitionId -like '*_puaprotection' })[0].settingInstance.choiceSettingValue.value = 'x_2'
+        (Invoke-AvRun -Variables $Variables -Policy $script:Sent).Status | Should -Be 'Drift'
+    }
+
+    It 'treats midnight held as <Kind> as a value, to grade and to write' -ForEach @(
+        @{ Kind = 'text'; Midnight = '0' }
+        @{ Kind = 'a number'; Midnight = 0 }
+    ) {
+        $Policy = @{ id = 'p-1'; name = 'Default AV Policy'; settings = @() } | ConvertTo-Cached
+        $Result = Invoke-AvRun -Variables @{ ScheduledScanTime = $Midnight } -Policy $Policy
+        $Result.ExpectedValue.scheduledScanTime | Should -Be '12:00 AM'
+        $Result.CurrentValue.scheduledScanTime | Should -Be ''
+        $null = Invoke-AvRun -Variables @{ ScheduledScanTime = $Midnight } -Policy $script:Other -Remediate
+        $script:Sent.settings.settingInstance.Where({ $_.settingDefinitionId -like '*_schedulescantime' }).simpleSettingValue.value | Should -Be 0
+    }
+
+    It 'neither sends nor grades a setting left <Blank>' -ForEach @(
+        @{ Blank = 'out of the saved baseline'; Variables = @{} }
+        @{ Blank = 'as empty text'; Variables = @{ PUAProtection = ''; ScheduledScanType = ''; ScheduledScanDay = ''; ScheduledScanTime = ''; DailyQuickScanTime = ''; FileHashComputation = ''; HideExclusionsFromLocalAdmins = '' } }
+        @{ Blank = 'as null'; Variables = @{ PUAProtection = $null; ScheduledScanType = $null; ScheduledScanDay = $null; ScheduledScanTime = $null; DailyQuickScanTime = $null; FileHashComputation = $null; HideExclusionsFromLocalAdmins = $null } }
+    ) {
+        $Result = Invoke-AvRun -Variables $Variables.Clone() -Policy $script:Other -Remediate
+        $script:Sent.settings.Count | Should -BeGreaterThan 0
+        foreach ($Row in $script:Picked) {
+            $script:Sent.settings.settingInstance.settingDefinitionId | Should -Not -Contain $Row.Id
+            $Result.ExpectedValue.PSObject.Properties.Name | Should -Not -Contain $Row.Property
+        }
+    }
+
+    It 'grades each time in the <_> drop-down as its own label' -ForEach @('ScheduledScanTime', 'DailyQuickScanTime') {
+        $Options = (Get-CIPPBaselineDefinition -Name 'DefenderAVPolicy').variables.$_.options
+        $Options.value | Should -Be @(0..23 | ForEach-Object { "$($_ * 60)" })
+        $script:Policy = $script:Other
+        foreach ($Option in $Options) {
+            $Prepared = Get-CIPPBaselineDefenderAVPolicyState -Item ([PSCustomObject]@{ Variables = [PSCustomObject]@{ $_ = $Option.value } }) -TenantFilter $script:Tenant
+            $Prepared.Expected.$_ | Should -BeExactly $Option.label
+        }
+    }
+}
+
 Describe 'Get-CIPPBaselineDefenderASRPolicyState' {
     BeforeAll {
         $ASR = 'device_vendor_msft_policy_config_defender_attacksurfacereductionrules'
@@ -1110,5 +1201,191 @@ Describe 'Get-CIPPBaselineAppDeployState' {
         Mock New-CIPPApplicationCopy { if ($App -eq 'aaa') { throw 'boom' } }
         Invoke-CIPPBaselineAppDeploy -Remediate ([PSCustomObject]@{ mode = 'copy'; appids = 'aaa,bbb' }) -TenantFilter $script:Tenant -Current $null
         Should -Invoke New-CIPPApplicationCopy -Times 2 -Exactly
+    }
+}
+
+Describe 'Defender policy assignment to groups: <Name>' -ForEach @(
+    @{ Name = 'DefenderAVPolicy'; Policy = 'Default AV Policy'; Settings = @{ ScanArchives = $true } }
+    @{ Name = 'DefenderASRPolicy'; Policy = 'ASR Default rules'; Settings = @{ Mode = 'block'; BlockPSExec = $true } }
+    @{ Name = 'DefenderEDRPolicy'; Policy = 'EDR Configuration'; Settings = @{ Config = $true; SampleSharing = $true } }
+    @{ Name = 'DefenderExclusionPolicy'; Policy = 'Default AV Exclusion Policy'; Settings = @{ excludedPaths = 'C:\Data' } }
+) {
+    BeforeAll {
+        foreach ($Writer in 'AV', 'ASR', 'EDR', 'Exclusion') { . (Join-Path $script:RepoRoot "Modules/CIPPCore/Public/Set-CIPPDefender${Writer}Policy.ps1") }
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Set-CIPPAssignedPolicy.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneAssignmentTarget.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Expand-CIPPBaselineToken.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Invoke-CIPPBaselineStandard.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Resolve-CIPPBaselineDirectoryReference.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Helpers/Get-CIPPBaselineAssignmentGroupState.ps1')
+        function ConvertTo-CIPPODataFilterValue { param($Value) $Value }
+        function Add-CIPPBaselineHistoryEvent { }
+        function Set-CIPPBaselineResult { param($Result, $Prior, $RunId, $Detail) }
+        function Send-CIPPBaselineAlert { }
+        function Set-CIPPDBCacheGroups { param($TenantFilter) }
+        function Get-CippException { param($Exception) }
+
+        $script:Servers = '11111111-1111-1111-1111-111111111111'
+        $script:Pilot = '22222222-2222-2222-2222-222222222222'
+        $script:Old = '33333333-3333-3333-3333-333333333333'
+        function New-Target($Type, $GroupId, $FilterId) {
+            $Aim = [ordered]@{ '@odata.type' = "#microsoft.graph.${Type}AssignmentTarget" }
+            if ($GroupId) { $Aim.groupId = $GroupId }
+            if ($FilterId) { $Aim.deviceAndAppManagementAssignmentFilterId = $FilterId }
+            @{ target = $Aim }
+        }
+        function Invoke-Run {
+            param([hashtable]$Assignment, [switch]$Remediate)
+            $Variables = @{}
+            foreach ($Set in $Settings, $Assignment) { foreach ($Key in $Set.Keys) { $Variables[$Key] = $Set[$Key] } }
+            $script:Writes.Clear()
+            $script:Detail = $null
+            $Item = @{ TenantFilter = $script:Tenant; Standard = $Name; BaseName = $Name; Variables = $Variables; Tiers = @(); RemediateEnabled = [bool]$Remediate }
+            Invoke-CIPPBaselineStandard -Item $Item -Mode 'run'
+        }
+        # The policy exactly as the standard creates it, then assigned as the test says
+        function Set-CachedPolicy($Assignments) {
+            $null = Invoke-Run -Assignment @{ AssignTo = 'none' } -Remediate
+            $Cached = $script:Writes[0].Body | ConvertFrom-Json -Depth 25
+            $Cached | Add-Member -NotePropertyName 'id' -NotePropertyValue 'policy-1'
+            $Cached | Add-Member -NotePropertyName 'assignments' -NotePropertyValue @($Assignments | ConvertTo-Cached)
+            $script:Policies = @($Cached)
+        }
+        function Get-SentTargets {
+            @(foreach ($Sent in ($script:Writes[-1].Body | ConvertFrom-Json).assignments) { '{0} {1}' -f ($Sent.target.'@odata.type' -replace '#microsoft.graph.|AssignmentTarget'), $Sent.target.groupId }) | Sort-Object
+        }
+    }
+
+    BeforeEach {
+        $script:Writes = [System.Collections.Generic.List[object]]::new()
+        $script:Policies = @([PSCustomObject]@{ id = 'x'; name = 'Another policy' })
+        $script:PoliciesCollected = $true
+        $script:GroupsCollected = [DateTimeOffset]::UtcNow.AddHours(-20)
+        $script:GroupCount = 4
+        $script:Groups = @(
+            [PSCustomObject]@{ id = $script:Servers; displayName = 'Servers' }
+            [PSCustomObject]@{ id = $script:Pilot; displayName = 'Pilot' }
+            [PSCustomObject]@{ id = $script:Old; displayName = 'Twin' }
+            [PSCustomObject]@{ id = '44444444-4444-4444-4444-444444444444'; displayName = 'Twin' }
+        )
+        Mock New-CIPPDbRequest { if ($Type -eq 'Groups') { $script:Groups } else { $script:Policies } }
+        Mock Get-CIPPDbItem {
+            if ($Type -eq 'Groups') { if ($script:GroupsCollected) { [PSCustomObject]@{ DataCount = $script:GroupCount; Timestamp = $script:GroupsCollected } } }
+            elseif ($script:PoliciesCollected) { [PSCustomObject]@{ DataCount = 1; Timestamp = [DateTimeOffset]::UtcNow } }
+        }
+        Mock New-GraphPostRequest { $script:Writes.Add([PSCustomObject]@{ Uri = $uri; Type = $type; Body = $body }); @{ id = 'new-id' } }
+        Mock New-GraphGetRequest { }
+        Mock New-GraphBulkRequest { }
+        Mock Set-CIPPDBCacheGroups { }
+        Mock Set-CIPPBaselineResult { $script:Detail = $Detail }
+    }
+
+    AfterEach {
+        # A group is only ever read from CIPP's cache: no lookup, no collection
+        Should -Invoke New-GraphBulkRequest -Times 0 -Exactly
+        Should -Invoke Set-CIPPDBCacheGroups -Times 0 -Exactly
+        Should -Invoke New-GraphGetRequest -Times 0 -Exactly -ParameterFilter { $uri -notlike '*/deviceManagement/configurationPolicies' }
+    }
+
+    It 'creates a missing policy with exactly the named and excluded groups' {
+        $null = Invoke-Run -Assignment @{ AssignTo = @{ label = 'Custom group'; value = 'customGroup' }; customGroup = ' servers '; excludeGroup = $script:Pilot } -Remediate
+        $script:Writes.Count | Should -Be 2
+        $script:Writes[1].Uri | Should -BeLike "*configurationPolicies('new-id')/assign"
+        Get-SentTargets | Should -Be @("exclusionGroup $script:Pilot", "group $script:Servers")
+    }
+
+    It 'grades those assignments compliant and writes nothing' {
+        Set-CachedPolicy @((New-Target 'group' $script:Servers '00000000-0000-0000-0000-000000000000'), (New-Target 'exclusionGroup' $script:Pilot))
+        $Result = Invoke-Run -Assignment @{ AssignTo = 'customGroup'; customGroup = 'Servers'; excludeGroup = 'Pilot' } -Remediate
+        $Result.Status | Should -Be 'Compliant'
+        $script:Writes.Count | Should -Be 0
+    }
+
+    It 'repairs <Case> by assigning alone, without rewriting the policy' -ForEach @(
+        @{ Case = 'another group'; Held = @(@('group', '33333333-3333-3333-3333-333333333333'), @('exclusionGroup', '22222222-2222-2222-2222-222222222222')) }
+        @{ Case = 'an added group'; Held = @(@('group', '11111111-1111-1111-1111-111111111111'), @('group', '33333333-3333-3333-3333-333333333333'), @('exclusionGroup', '22222222-2222-2222-2222-222222222222')) }
+        @{ Case = 'a missing exclusion'; Held = @(, @('group', '11111111-1111-1111-1111-111111111111')) }
+        @{ Case = 'an assignment filter'; Held = @(@('group', '11111111-1111-1111-1111-111111111111', 'f1'), @('exclusionGroup', '22222222-2222-2222-2222-222222222222')) }
+    ) {
+        Set-CachedPolicy @(foreach ($Entry in $Held) { New-Target @Entry })
+        $null = Invoke-Run -Assignment @{ AssignTo = 'customGroup'; customGroup = 'Servers'; excludeGroup = 'Pilot' } -Remediate
+        $script:Writes.Count | Should -Be 1
+        $script:Writes[0].Uri | Should -BeLike "*configurationPolicies('policy-1')/assign"
+        Get-SentTargets | Should -Be @("exclusionGroup $script:Pilot", "group $script:Servers")
+    }
+
+    It 'grades and keeps the excluded group beside All users and devices' {
+        Set-CachedPolicy @((New-Target 'allDevices'), (New-Target 'allLicensedUsers'))
+        (Invoke-Run -Assignment @{ AssignTo = 'AllDevicesAndUsers'; excludeGroup = 'Servers' }).Status | Should -Be 'Drift'
+        $null = Invoke-Run -Assignment @{ AssignTo = 'AllDevicesAndUsers'; excludeGroup = 'Servers' } -Remediate
+        $script:Writes.Count | Should -Be 1
+        Get-SentTargets | Should -Be @('allDevices ', 'allLicensedUsers ', "exclusionGroup $script:Servers")
+
+        $script:Policies[0].assignments = @(@((New-Target 'allDevices'), (New-Target 'allLicensedUsers'), (New-Target 'exclusionGroup' $script:Servers)) | ConvertTo-Cached)
+        (Invoke-Run -Assignment @{ AssignTo = 'AllDevicesAndUsers'; excludeGroup = 'Servers' }).Status | Should -Be 'Compliant'
+    }
+
+    It 'does not use groups left behind by a sync that found none' {
+        $script:GroupCount = 0
+        Set-CachedPolicy @(New-Target 'group' $script:Servers)
+        (Invoke-Run -Assignment @{ AssignTo = 'customGroup'; customGroup = 'Servers' } -Remediate).Status | Should -Be 'Error'
+        $script:Detail | Should -BeLike "*no group named 'Servers' in CIPP's synced groups*"
+        $script:Writes.Count | Should -Be 0
+    }
+
+    It 'assigns to all devices, not to a group of that name, when an imported target has spaces around it (<Case>)' -ForEach @(
+        @{ Case = 'new policy'; Existing = $false }
+        @{ Case = 'repair'; Existing = $true }
+    ) {
+        if ($Existing) { Set-CachedPolicy @(New-Target 'allDevices') }
+        $null = Invoke-Run -Assignment @{ AssignTo = ' AllDevices '; excludeGroup = 'Pilot' } -Remediate
+        Get-SentTargets | Should -Be @('allDevices ', "exclusionGroup $script:Pilot")
+    }
+
+    It 'changes nothing and says why when <Case>' -ForEach @(
+        @{ Case = 'the group is not found'; Assignment = @{ AssignTo = 'customGroup'; customGroup = 'Servers, Laptops' }; Reason = "*no group named 'Laptops' in CIPP's synced groups; if it is new, run Sync Groups Report*" }
+        @{ Case = 'the excluded group is not found'; Assignment = @{ AssignTo = 'AllDevices'; excludeGroup = 'Laptops' }; Reason = "*no group named 'Laptops'*" }
+        @{ Case = 'two groups have the name'; Assignment = @{ AssignTo = 'customGroup'; customGroup = 'Twin' }; Reason = "*Group 'Twin' matches 2 groups; use its ID instead.*" }
+        @{ Case = 'no group name is entered'; Assignment = @{ AssignTo = 'customGroup' }; Reason = '*no group name is entered*' }
+        @{ Case = 'one group is both chosen and excluded'; Assignment = @{ AssignTo = 'customGroup'; customGroup = 'Servers, Pilot'; excludeGroup = 'pilot' }; Reason = '*same group is both chosen and excluded: Pilot. Remove it*' }
+    ) {
+        Set-CachedPolicy @(New-Target 'group' $script:Old)
+        $Result = Invoke-Run -Assignment $Assignment -Remediate
+        $Result.Status | Should -Be 'Error'
+        $script:Detail | Should -BeLike $Reason
+        $script:Writes.Count | Should -Be 0
+    }
+
+    It 'changes nothing when the synced groups are <Case>' -ForEach @(
+        @{ Case = 'missing'; Collected = $null }
+        @{ Case = 'more than 48 hours old'; Collected = [DateTimeOffset]::UtcNow.AddHours(-49) }
+    ) {
+        Set-CachedPolicy @(New-Target 'group' $script:Old)
+        $script:GroupsCollected = $Collected
+        $Result = Invoke-Run -Assignment @{ AssignTo = 'customGroup'; customGroup = 'Servers' } -Remediate
+        $Result.Status | Should -Be 'Error'
+        $script:Detail | Should -BeLike '*synced groups are missing or more than 48 hours old; run Sync Groups Report*'
+        $script:Writes.Count | Should -Be 0
+    }
+
+    It 'writes nothing when groups are configured and the policies could not be read' {
+        $script:Policies = @()
+        $script:PoliciesCollected = $false
+        $Result = Invoke-Run -Assignment @{ AssignTo = 'AllDevices'; excludeGroup = 'Servers' } -Remediate
+        $Result.Outcome | Should -Be 'Error'
+        $script:Detail | Should -BeLike '*the groups were not checked. Nothing was changed.*'
+        $script:Writes.Count | Should -Be 0
+    }
+
+    It 'leaves a baseline without the new settings as it was' {
+        $null = Invoke-Run -Assignment @{ AssignTo = 'AllDevices' } -Remediate
+        $script:Writes.Count | Should -Be 2
+        $script:Writes[1].Body | Should -BeExactly '{"assignments":[{"id":"","target":{"@odata.type":"#microsoft.graph.AllDevicesAssignmentTarget"}}]}'
+        Set-CachedPolicy @(New-Target 'group' $script:Old)
+        $null = Invoke-Run -Assignment @{ AssignTo = 'AllDevices' } -Remediate
+        $script:Writes.Count | Should -Be 1
+        Get-SentTargets | Should -Be @('allDevices ')
+        Should -Invoke New-CIPPDbRequest -Times 0 -Exactly -ParameterFilter { $Type -eq 'Groups' }
+        Should -Invoke Get-CIPPDbItem -Times 0 -Exactly -ParameterFilter { $Type -eq 'Groups' }
     }
 }

@@ -1,3 +1,4 @@
+import { CippHead } from "../../../components/CippComponents/CippHead";
 import { Container } from "@mui/material";
 import { Grid } from "@mui/system";
 import { TabbedLayout } from "../../../layouts/TabbedLayout";
@@ -22,6 +23,7 @@ import CippAppPackageStorageSettings from "../../../components/CippSettings/Cipp
 const Page = () => {
   return (
     <Container sx={{ pt: { xs: 0, md: 3 }, px: { xs: 1.5, md: 3 } }} maxWidth="xl">
+      <CippHead title="Application Settings" noTenant />
       <Grid container spacing={2}>
         <Grid size={{ lg: 4, md: 6, sm: 12, xs: 12 }}>
           <CippVersionProperties />
@@ -49,6 +51,15 @@ const Page = () => {
         </Grid>
         <Grid size={{ lg: 4, md: 6, sm: 12, xs: 12 }}>
           <CippLogRetentionSettings />
+        </Grid>
+        <Grid size={{ lg: 4, md: 6, sm: 12, xs: 12 }}>
+          <CippLogRetentionSettings
+            title="Saved Audit Log Retention"
+            endpoint="ExecAuditLogRetentionConfig"
+            defaultDays={180}
+            minDays={30}
+            description="Configure how long saved audit logs are kept. Download any logs you need to keep longer from the Saved Logs page before they are deleted."
+          />
         </Grid>
         <Grid size={{ lg: 4, md: 6, sm: 12, xs: 12 }}>
           <CippLogRetentionSettings
